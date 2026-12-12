@@ -177,10 +177,16 @@ function showWindowsDownloadNotification(downloadItem) {
   });
 }
 
-// 1. Intercept newly initiated downloads (e.g. Save Image As, direct clicks)
+// 1. Intercept newly initiated downloads (skip SentroniX local report exports so Excel/JSON downloads work smoothly)
 chrome.downloads.onCreated.addListener((downloadItem) => {
   if (!downloadItem || !downloadItem.url) return;
   if (!downloadItem.url.startsWith("http") && !downloadItem.url.startsWith("blob")) return;
+  if (
+    downloadItem.url.startsWith("http://localhost:8000/api/v1/reports/") ||
+    downloadItem.url.startsWith("http://127.0.0.1:8000/api/v1/reports/")
+  ) {
+    return;
+  }
 
   // Immediately pause the download so the file is not written until user decides
   chrome.downloads.pause(downloadItem.id, () => {

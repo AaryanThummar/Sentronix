@@ -66,7 +66,13 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (err) {
       // Fallback local client-side evaluation if backend is offline
       scanResult.style.display = "block";
-      const isSus = url.includes("paypa1") || url.includes("g00gle") || url.includes("arnazon") || url.includes(".xyz");
+      let offlineHost = "";
+      try {
+        offlineHost = new URL(url.startsWith("http") ? url : `https://${url}`).hostname.toLowerCase();
+      } catch (e) {}
+      const isSus = /paypa[l1i]|g[0o]{2}gle|arnazon|rnicrosoft/i.test(offlineHost) && !/(paypal|google|amazon|microsoft)\.com$/.test(offlineHost)
+        || [".xyz", ".top", ".tk", ".ml", ".gq", ".cf"].some((tld) => offlineHost.endsWith(tld))
+        || offlineHost.includes("xn--");
       if (isSus) {
         scanResult.className = "scan-result threat";
         scanResult.innerHTML = `<strong>⚠️ SUSPICIOUS PATTERN (Offline Scanner)</strong><br>Typosquatting or high-abuse TLD pattern matched.`;

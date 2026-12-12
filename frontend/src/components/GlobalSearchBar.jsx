@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { 
   Search, X, LayoutDashboard, Swords, Shield, FileText, 
-  Settings, AlertTriangle, Wand2, ChevronRight, CornerDownLeft, Sparkles
+  Settings, AlertTriangle, Wand2, ChevronRight, CornerDownLeft, Sparkles, FolderOpen
 } from 'lucide-react'
 import { apiFetch } from '../apiConfig'
 import AIPatchModal from './AIPatchModal'
@@ -18,20 +18,17 @@ export default function GlobalSearchBar() {
 
   // Default Quick Navigation Pages
   const pages = [
-    { title: 'Executive Dashboard', path: '/', icon: LayoutDashboard, category: 'Pages', description: 'Real-time defense grade, KPIs, and recent findings' },
-    { title: 'Purple Team Arena', path: '/arena', icon: Swords, category: 'Pages', description: 'Atomic strikes, WAF switchboard, Caldera campaigns, and live fuzzer' },
-    { title: 'Scans & Workers', path: '/scans', icon: Shield, category: 'Pages', description: 'Steganography analyzer, binary malware scanner, and Celery worker queue' },
-    { title: 'Compliance Reports', path: '/reports', icon: FileText, category: 'Pages', description: 'Executive audit reports mapped to ISO 27001, SOC 2, and NIST' },
+    { title: 'Executive Dashboard', path: '/dashboard', icon: LayoutDashboard, category: 'Pages', description: 'Real-time defense grade, KPIs, and recent findings' },
+    { title: 'Product Landing Page', path: '/', icon: Sparkles, category: 'Pages', description: 'SentroniX overview for coders, testers, and reviewers' },
+    { title: 'Project Workspaces', path: '/projects', icon: FolderOpen, category: 'Pages', description: 'Open project folders, broken links, and phishing URL audit' },
+    { title: 'Blue Team Defense Center', path: '/defense', icon: Shield, category: 'Pages', description: 'Log IOC hunter, phishing URL guard, hardening middleware & IR playbooks' },
+    { title: 'Scans & Workers', path: '/scans', icon: Shield, category: 'Pages', description: 'Nmap port scan, OSINT (WHOIS/site:), Footprinting, Steg & Malware' },
+    { title: 'Compliance Reports', path: '/reports', icon: FileText, category: 'Pages', description: 'Executive PDF & 4-sheet Excel audit reports' },
     { title: 'Platform Settings & BYOK', path: '/settings', icon: Settings, category: 'Pages', description: 'Gemini API keys, GitHub tokens, Jira configuration, and webhooks' },
   ]
 
   // Pre-configured Adversary Attack Scenarios & Tools
   const attackScenarios = [
-    { title: 'SQL Injection Authentication Bypass (CWE-89)', path: '/arena', category: 'Attacks', vector: 'Initial Access (T1190)', severity: 'CRITICAL' },
-    { title: 'OS Command Injection RCE (CWE-78)', path: '/arena', category: 'Attacks', vector: 'Execution (T1059)', severity: 'CRITICAL' },
-    { title: 'Server-Side Request Forgery Cloud Metadata (CWE-918)', path: '/arena', category: 'Attacks', vector: 'Discovery (T1552)', severity: 'CRITICAL' },
-    { title: 'Broken Authentication: JWT "None" Algorithm (CWE-287)', path: '/arena', category: 'Attacks', vector: 'Credential Access (T1078)', severity: 'HIGH' },
-    { title: 'Directory Path Traversal & Arbitrary Read (CWE-22)', path: '/arena', category: 'Attacks', vector: 'Discovery (T1083)', severity: 'HIGH' },
     { title: 'Steganography Malware Payload Transfer (LSB)', path: '/scans', category: 'Attacks', vector: 'Defense Evasion (T1027)', severity: 'HIGH' },
   ]
 

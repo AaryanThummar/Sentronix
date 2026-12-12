@@ -1,6 +1,66 @@
 @import "tailwindcss";
 @config "../tailwind.config.js";
 
+:root {
+  color-scheme: light;
+  --sx-primary: 55 45 138;
+  --sx-primary-container: 79 70 163;
+  --sx-surface-tint: 90 82 175;
+  --sx-on-primary: 255 255 255;
+  --sx-accent-soft: 238 237 254;
+  --sx-background: 249 249 248;
+  --sx-surface: 255 255 255;
+  --sx-surface-container-lowest: 255 255 255;
+  --sx-surface-container-low: 243 244 243;
+  --sx-surface-container: 238 238 237;
+  --sx-surface-container-high: 232 232 231;
+  --sx-surface-variant: 226 226 226;
+  --sx-surface-hover: 250 250 249;
+  --sx-on-background: 26 28 28;
+  --sx-on-surface: 26 28 28;
+  --sx-on-surface-variant: 71 69 82;
+  --sx-text-secondary: 107 106 114;
+  --sx-text-muted: 155 154 160;
+  --sx-outline-variant: 200 196 211;
+  --sx-border-subtle: 227 225 220;
+  --sx-border-strong: 209 207 200;
+  --sx-success-defensive: 15 110 86;
+  --sx-danger-offensive: 153 60 29;
+  --sx-error-container: 255 218 214;
+  --sx-warning-mid: 133 79 11;
+  --sx-warning-container: 255 220 189;
+}
+
+.dark {
+  color-scheme: dark;
+  --sx-primary: 139 128 249;
+  --sx-primary-container: 109 98 225;
+  --sx-surface-tint: 165 156 255;
+  --sx-on-primary: 15 15 24;
+  --sx-accent-soft: 42 38 78;
+  --sx-background: 13 15 20;
+  --sx-surface: 21 24 33;
+  --sx-surface-container-lowest: 17 19 27;
+  --sx-surface-container-low: 27 31 43;
+  --sx-surface-container: 33 38 52;
+  --sx-surface-container-high: 41 47 64;
+  --sx-surface-variant: 48 55 74;
+  --sx-surface-hover: 34 39 54;
+  --sx-on-background: 238 240 247;
+  --sx-on-surface: 238 240 247;
+  --sx-on-surface-variant: 192 197 214;
+  --sx-text-secondary: 158 164 184;
+  --sx-text-muted: 118 125 148;
+  --sx-outline-variant: 52 58 78;
+  --sx-border-subtle: 44 50 68;
+  --sx-border-strong: 64 72 96;
+  --sx-success-defensive: 52 211 153;
+  --sx-danger-offensive: 248 113 113;
+  --sx-error-container: 82 28 32;
+  --sx-warning-mid: 251 191 36;
+  --sx-warning-container: 74 44 16;
+}
+
 html, body, #root {
   width: 100%;
   max-width: 100%;
@@ -10,8 +70,21 @@ html, body, #root {
 
 body {
   margin: 0;
+  font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+  background-color: rgb(var(--sx-background));
+  color: rgb(var(--sx-on-background));
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+h1, h2, h3, .font-headline-lg, .font-headline-sm {
+  font-family: 'Space Grotesk', 'DM Sans', system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+code, pre, .font-mono {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 .material-symbols-outlined {
@@ -19,8 +92,61 @@ body {
 }
 
 .bento-card {
-  background-color: theme('colors.surface');
-  border-radius: 12px;
-  border: 0.5px solid theme('colors.outline-variant');
+  background-color: rgb(var(--sx-surface));
+  border-radius: 14px;
+  border: 1px solid rgb(var(--sx-outline-variant) / 0.72);
   padding: theme('spacing.card-padding');
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.bento-card:hover {
+  border-color: rgb(var(--sx-primary) / 0.32);
+  box-shadow: 0 10px 28px -12px rgba(15, 23, 42, 0.16);
+}
+
+button:not(:disabled),
+a[href],
+[role="button"] {
+  cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid rgb(var(--sx-primary) / 0.6);
+  outline-offset: 2px;
+}
+
+/* Theme-Aware Custom Scrollbars (Light, Dark & Custom Themes) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--sx-outline-variant)) rgb(var(--sx-surface-container-low));
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgb(var(--sx-surface-container-low));
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--sx-outline-variant));
+  border-radius: 9999px;
+  border: 2px solid rgb(var(--sx-surface-container-low));
+  transition: background-color 0.2s ease;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--sx-primary) / 0.75);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }

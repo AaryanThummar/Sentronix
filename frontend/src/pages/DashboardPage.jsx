@@ -1,13 +1,16 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
+import { motion, AnimatePresence } from 'motion/react'
 import { 
   PieChart, Swords, Bug, Zap, Shield, ShieldCheck, FolderOpen, 
-  Wand2, Eye, Code, Scan, Radar, ArrowRight, Crosshair, ChevronLeft, ChevronRight
+  Wand2, Eye, Code, Scan, Radar, ArrowRight, Crosshair, ChevronLeft, ChevronRight,
+  ChevronDown, Check
 } from 'lucide-react'
 import AppDefenseTab from '../components/Dashboard/AppDefenseTab'
 import AIPatchModal from '../components/AIPatchModal'
 import { apiFetch } from '../apiConfig'
 import { useHorizontalScroll } from '../hooks/useHorizontalScroll'
+import { getActiveProject, setActiveProject } from '../tenantSession'
 
 export default function DashboardPage() {
   const { elRef: tabsRef, canScrollLeft, canScrollRight, isDragging, scroll: scrollTabs } = useHorizontalScroll();
@@ -23,10 +26,35 @@ export default function DashboardPage() {
   });
   const [lastUpdated, setLastUpdated] = useState(new Date().toLocaleTimeString());
   const [activeTab, setActiveTab] = useState('overview');
+  const [activeProject, setActiveProjectState] = useState(() => getActiveProject());
+  const [projectsList, setProjectsList] = useState([]);
+  const [isProjectMenuOpen, setIsProjectMenuOpen] = useState(false);
+  const projectMenuRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (projectMenuRef.current && !projectMenuRef.current.contains(e.target)) {
+        setIsProjectMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // AI Patch Modal State
   const [selectedPatchFinding, setSelectedPatchFinding] = useState(null);
   const [isPatchModalOpen, setIsPatchModalOpen] = useState(false);
+
+  const fetchProjects = async () => {
+    try {
+      const res = await apiFetch('/api/v1/projects');
+      if (res.ok) {
+        setProjectsList(await res.json());
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const fetchDashboardData = async () => {
     try {
@@ -48,12 +76,32 @@ export default function DashboardPage() {
 
   useEffect(() => {
     fetchDashboardData();
+    fetchProjects();
+    const onProjectChange = (e) => {
+      setActiveProjectState(e.detail || getActiveProject());
+      fetchDashboardData();
+      setLastUpdated(new Date().toLocaleTimeString());
+    };
+    window.addEventListener('sentronix-project-changed', onProjectChange);
     const interval = setInterval(() => {
       fetchDashboardData();
       setLastUpdated(new Date().toLocaleTimeString());
     }, 10000); // Poll every 10s
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('sentronix-project-changed', onProjectChange);
+    };
   }, []);
+
+  const handleProjectSwitch = (e) => {
+    const val = e.target.value;
+    if (!val) return;
+    const found = projectsList.find((p) => String(p.id) === val);
+    if (found) {
+      setActiveProject(found);
+      setActiveProjectState(found);
+    }
+  };
 
   const handleOpenPatch = (finding) => {
     setSelectedPatchFinding(finding);
@@ -66,14 +114,154 @@ export default function DashboardPage() {
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-2">
           <div>
-            <h1 className="font-headline-lg text-headline-lg text-on-surface">Overview</h1>
-            <p className="font-body-md text-body-md text-text-muted mt-1">System status and recent telemetry.</p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="font-headline-lg text-headline-lg text-on-surface">Overview</h1>
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent-soft text-primary border border-primary/20 text-xs font-semibold"
+                title={activeProject ? activeProject.folder_path : 'Default isolated session workspace'}
+              >
+                <FolderOpen size={13} />
+                {activeProject ? `Project: ${activeProject.name}` : 'Default Workspace'}
+              </span>
+            </div>
+            <p className="font-body-md text-body-md text-text-muted mt-1">
+              {activeProject
+                ? `Showing isolated telemetry for ${activeProject.folder_path}`
+                : 'System status and recent telemetry.'}
+            </p>
           </div>
-          <div className="text-left sm:text-right">
-            <span className="font-label-md text-label-md text-text-secondary bg-surface-container-high px-2.5 py-1 rounded inline-block">
+          <div className="flex flex-wrap items-center gap-2.5 text-left sm:text-right">
+            {projectsList.length > 0 && (
+              <div ref={projectMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsProjectMenuOpen((prev) => !prev)}
+                  aria-label="Switch active project"
+                  className="px-3 py-1.5 rounded-xl bg-surface-container-low border border-outline-variant hover:border-primary/50 text-xs font-medium text-on-surface flex items-center gap-2 transition-colors shadow-xs"
+                >
+                  <FolderOpen size={14} className="text-primary flex-shrink-0" />
+                  <span className="font-semibold truncate max-w-[140px]">
+                    {activeProject ? activeProject.name : 'Default Workspace'}
+                  </span>
+                  {activeProject && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-accent-soft text-primary font-mono text-[10px] font-bold">
+                      {activeProject.findings_count ?? 0}
+                    </span>
+                  )}
+                  <ChevronDown
+                    size={14}
+                    className={`text-text-muted transition-transform duration-200 ${
+                      isProjectMenuOpen ? 'rotate-180 text-primary' : ''
+                    }`}
+                  />
+                </button>
+
+                <AnimatePresence>
+                  {isProjectMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                      className="absolute right-0 mt-2 w-72 z-50 bg-surface border border-outline-variant rounded-xl shadow-xl p-1.5 space-y-1 max-h-72 overflow-y-auto text-left"
+                    >
+                      <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-text-muted">
+                        Switch Project Workspace
+                      </div>
+                      {projectsList.map((p) => {
+                        const isSelected = activeProject?.id === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveProject(p);
+                              setActiveProjectState(p);
+                              setIsProjectMenuOpen(false);
+                            }}
+                            className={`w-full px-2.5 py-2 rounded-lg flex items-center justify-between gap-2.5 text-left transition-colors ${
+                              isSelected
+                                ? 'bg-accent-soft border border-primary/25'
+                                : 'hover:bg-surface-hover border border-transparent'
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className={`text-xs font-semibold truncate ${isSelected ? 'text-primary' : 'text-on-surface'}`}>
+                                  {p.name}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-full bg-surface-container text-[10px] font-mono text-text-secondary flex-shrink-0">
+                                  {p.findings_count} findings
+                                </span>
+                              </div>
+                              <p className="text-[10px] font-mono text-text-muted truncate mt-0.5" title={p.folder_path}>
+                                {p.folder_path}
+                              </p>
+                            </div>
+                            {isSelected && <Check size={14} className="text-primary flex-shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
+            <span className="font-label-md text-label-md text-text-secondary bg-surface-container-high px-2.5 py-1.5 rounded-xl inline-block">
               Last updated: {lastUpdated}
             </span>
           </div>
+        </div>
+
+        {/* Role Quick-Launch Strip (Coders, Testers, Reviewers) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <Link
+            to="/projects"
+            className="bento-card p-3.5 flex items-center justify-between gap-3 hover:-translate-y-0.5 group"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-accent-soft text-primary flex items-center justify-center shrink-0">
+                <Code size={17} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-on-surface group-hover:text-primary transition-colors">For Coders • Patch &amp; SAST</div>
+                <div className="text-[11px] text-text-muted truncate">File tree patches, custom scripts &amp; broken links</div>
+              </div>
+            </div>
+            <ArrowRight size={15} className="text-text-muted group-hover:text-primary shrink-0 transition-transform group-hover:translate-x-0.5" />
+          </Link>
+
+          <Link
+            to="/scans"
+            className="bento-card p-3.5 flex items-center justify-between gap-3 hover:-translate-y-0.5 group"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+                <Radar size={17} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-on-surface group-hover:text-primary transition-colors">For Testers • Nmap &amp; OSINT</div>
+                <div className="text-[11px] text-text-muted truncate">Vulnerable ports, WHOIS, site: &amp; footprinting</div>
+              </div>
+            </div>
+            <ArrowRight size={15} className="text-text-muted group-hover:text-primary shrink-0 transition-transform group-hover:translate-x-0.5" />
+          </Link>
+
+          <Link
+            to="/reports"
+            className="bento-card p-3.5 flex items-center justify-between gap-3 hover:-translate-y-0.5 group"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+                <ShieldCheck size={17} />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-on-surface group-hover:text-primary transition-colors">For Reviewers • Excel &amp; PDF</div>
+                <div className="text-[11px] text-text-muted truncate">4-sheet visual reports &amp; CRITICAL → LOW fixes</div>
+              </div>
+            </div>
+            <ArrowRight size={15} className="text-text-muted group-hover:text-primary shrink-0 transition-transform group-hover:translate-x-0.5" />
+          </Link>
         </div>
 
         {/* Tab Selection */}
@@ -127,11 +315,20 @@ export default function DashboardPage() {
           {/* 1. Security Posture */}
           <div className="bento-card col-span-1 sm:col-span-1 xl:col-span-4 flex flex-col justify-between">
             <div>
-              <h3 className="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2 mb-4">
-                <PieChart className="text-primary" size={24} />
-                Security Posture
-              </h3>
-              <p className="font-body-sm text-body-sm text-text-muted mb-4">Overall organizational risk score based on active findings and configuration.</p>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <h3 className="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
+                  <PieChart className="text-primary" size={24} />
+                  Security Posture
+                </h3>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-accent-soft text-primary border border-primary/20 truncate max-w-[130px]" title={activeProject ? activeProject.folder_path : 'Default Workspace'}>
+                  {activeProject ? activeProject.name : 'Default'}
+                </span>
+              </div>
+              <p className="font-body-sm text-body-sm text-text-muted mb-4">
+                {activeProject
+                  ? `Risk score for ${activeProject.name} based on active findings and configuration.`
+                  : 'Overall organizational risk score based on active findings and configuration.'}
+              </p>
             </div>
             <div className="flex flex-col items-center justify-center py-3">
               <div className="relative w-36 h-36 flex items-center justify-center rounded-full border-8 border-surface-container">
@@ -200,15 +397,6 @@ export default function DashboardPage() {
                 </div>
               </div>
             </div>
-
-            <Link 
-              to="/arena"
-              className="mt-4 w-full py-2 px-3 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
-            >
-              <Crosshair size={14} />
-              Launch Purple Team Arena
-              <ArrowRight size={14} />
-            </Link>
           </div>
 
           {/* 3. Defensive Operations */}
@@ -265,10 +453,20 @@ export default function DashboardPage() {
                 <tbody className="font-body-md text-body-md text-on-surface divide-y-[0.5px] divide-border-subtle">
                   {findings.map((f) => (
                     <tr key={f.id} className="hover:bg-surface-hover transition-colors">
-                      <td className="py-3">
-                        {f.severity === 'CRITICAL' && <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-error-container text-danger-offensive">CRITICAL</span>}
-                        {f.severity === 'HIGH' && <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-tertiary-fixed text-warning-mid">HIGH</span>}
-                        {f.severity === 'INFO' && <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-surface-variant text-text-secondary">INFO</span>}
+                      <td className="py-3 pr-3">
+                        {f.severity === 'CRITICAL' ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-error-container text-danger-offensive">CRITICAL</span>
+                        ) : f.severity === 'HIGH' ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-tertiary-fixed text-warning-mid">HIGH</span>
+                        ) : f.severity === 'MEDIUM' ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-accent-soft text-primary border border-primary/20">MEDIUM</span>
+                        ) : f.severity === 'LOW' ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-success-defensive/10 text-success-defensive">LOW</span>
+                        ) : f.severity === 'INFO' ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-surface-variant text-text-secondary">INFO</span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-success-defensive/10 text-success-defensive">SECURE</span>
+                        )}
                       </td>
                       <td className="py-3 pr-4 truncate max-w-[200px]">{f.title}</td>
                       <td className="py-3 font-label-md text-label-md text-text-secondary">{f.tool}</td>
