@@ -1,11 +1,60 @@
-import React, { useState } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
+import { motion, AnimatePresence } from 'motion/react'
 import { 
   Settings, Key, Bot, Shield, Check, Save, 
   ExternalLink, Trash2, Sliders, Bell, Database, 
   Eye, EyeOff, CheckCircle2, AlertCircle, RefreshCw, Radio,
-  GitPullRequest, ChevronLeft, ChevronRight
+  GitPullRequest, ChevronLeft, ChevronRight, ChevronDown, Sparkles, Sun, Moon, Palette, RotateCcw
 } from 'lucide-react'
 import { useHorizontalScroll } from '../hooks/useHorizontalScroll'
+import { getThemeConfig, applyThemeConfig, DEFAULT_THEME_CONFIG, THEME_PRESETS } from '../themeManager'
+import KokonutSelect from '../components/kokonut/KokonutSelect'
+import { showPopupAlert } from '../components/kokonut/PopupDialog'
+
+const CORRELATION_MODELS = [
+  {
+    id: 'gemini-2.5-flash',
+    name: 'Gemini 2.5 Flash',
+    description: 'Balanced Speed & Adaptive Threat Triage',
+    badge: 'Recommended',
+    badgeClass: 'bg-accent-soft text-primary border-primary/20',
+  },
+  {
+    id: 'gemini-2.5-pro',
+    name: 'Gemini 2.5 Pro',
+    description: 'Deep Code Reasoning & Complex Exploit Verification',
+    badge: 'Pro',
+    badgeClass: 'bg-primary/15 text-primary border-primary/30',
+  },
+  {
+    id: 'gemini-2.5-flash-lite',
+    name: 'Gemini 2.5 Flash-Lite',
+    description: 'Ultra-Low Latency Bulk Log & File Scanning',
+    badge: 'Fast',
+    badgeClass: 'bg-success-defensive/10 text-success-defensive border-success-defensive/20',
+  },
+  {
+    id: 'gemini-2.0-flash',
+    name: 'Gemini 2.0 Flash',
+    description: 'Next-Gen Multimodal & Fast Remediation',
+    badge: 'Stable',
+    badgeClass: 'bg-surface-container-high text-text-secondary border-outline-variant',
+  },
+  {
+    id: 'gemini-1.5-pro',
+    name: 'Gemini 1.5 Pro',
+    description: 'Legacy Long-Context Code Audit',
+    badge: 'Legacy',
+    badgeClass: 'bg-surface-container text-text-muted border-outline-variant',
+  },
+  {
+    id: 'gemini-1.5-flash',
+    name: 'Gemini 1.5 Flash',
+    description: 'Legacy Automated Triage',
+    badge: 'Legacy',
+    badgeClass: 'bg-surface-container text-text-muted border-outline-variant',
+  },
+]
 
 export default function SettingsPage() {
   const { elRef: tabsRef, canScrollLeft, canScrollRight, isDragging, scroll: scrollTabs } = useHorizontalScroll()
@@ -13,10 +62,37 @@ export default function SettingsPage() {
   const [showApiKey, setShowApiKey] = useState(false)
   const [showJiraToken, setShowJiraToken] = useState(false)
   const [showGitHubToken, setShowGitHubToken] = useState(false)
+  const [isModelMenuOpen, setIsModelMenuOpen] = useState(false)
+  const modelMenuRef = useRef(null)
+  const [themeConfig, setThemeConfig] = useState(() => getThemeConfig())
+
+  useEffect(() => {
+    const onThemeChange = (e) => {
+      if (e.detail) setThemeConfig(e.detail)
+    }
+    window.addEventListener('sentronix-theme-changed', onThemeChange)
+    return () => window.removeEventListener('sentronix-theme-changed', onThemeChange)
+  }, [])
+
+  const updateTheme = (partial) => {
+    const next = { ...themeConfig, ...partial }
+    setThemeConfig(next)
+    applyThemeConfig(next)
+  }
   
   // Settings Form State
   const [geminiApiKey, setGeminiApiKey] = useState(() => localStorage.getItem('sentronix_gemini_key') || '')
-  const [geminiModel, setGeminiModel] = useState('gemini-1.5-flash')
+  const [geminiModel, setGeminiModel] = useState(() => localStorage.getItem('sentronix_gemini_model') || 'gemini-2.5-flash')
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target)) {
+        setIsModelMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
   const [autoRemediation, setAutoRemediation] = useState(true)
   const [stegThreshold, setStegThreshold] = useState('deep')
   
@@ -45,7 +121,11 @@ export default function SettingsPage() {
 
   const handleSave = () => {
     setSaveStatus('saving')
-    if (geminiApiKey.trim()) localStorage.setItem('sentronix_gemini_key', geminiApiKey.trim())
+    if (geminiApiKey.trim()) {
+      localStorage.setItem('sentronix_gemini_key', geminiApiKey.trim())
+      localStorage.setItem('sentronix_gemini_api_key', geminiApiKey.trim())
+    }
+    localStorage.setItem('sentronix_gemini_model', geminiModel)
     if (githubOwner.trim()) localStorage.setItem('sentronix_github_owner', githubOwner.trim())
     if (githubRepo.trim()) localStorage.setItem('sentronix_github_repo', githubRepo.trim())
     if (githubBase.trim()) localStorage.setItem('sentronix_github_base', githubBase.trim())
@@ -190,18 +270,90 @@ export default function SettingsPage() {
                   <span className="text-[11px] text-text-muted mt-1 block">Configured in `.env` or overridden securely here for runtime sessions.</span>
                 </div>
 
-                <div>
-                  <label className="font-label-sm text-label-sm text-text-secondary block mb-1">
+                <div ref={modelMenuRef} className="relative">
+                  <label className="font-label-sm text-label-sm text-text-secondary block mb-1.5">
                     Correlation Model Architecture
                   </label>
-                  <select
-                    value={geminiModel}
-                    onChange={(e) => setGeminiModel(e.target.value)}
-                    className="w-full bg-surface-container-low border border-border-subtle rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
-                  >
-                    <option value="gemini-1.5-flash">Gemini 1.5 Flash (Ultra-Fast Automated Triage)</option>
-                    <option value="gemini-1.5-pro">Gemini 1.5 Pro (Deep Code Reasoning & Exploit Verification)</option>
-                  </select>
+                  {(() => {
+                    const selected = CORRELATION_MODELS.find((m) => m.id === geminiModel) || CORRELATION_MODELS[0]
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setIsModelMenuOpen((prev) => !prev)}
+                          className="w-full bg-surface-container-low border border-border-subtle hover:border-primary/50 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors focus:outline-none focus:border-primary"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-7 h-7 rounded-lg bg-accent-soft text-primary flex items-center justify-center flex-shrink-0">
+                              <Sparkles size={14} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-label-md text-label-md font-semibold text-on-surface truncate">
+                                  {selected.name}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${selected.badgeClass}`}>
+                                  {selected.badge}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-text-muted truncate">{selected.description}</p>
+                            </div>
+                          </div>
+                          <ChevronDown
+                            size={16}
+                            className={`text-text-muted flex-shrink-0 transition-transform duration-200 ${
+                              isModelMenuOpen ? 'rotate-180 text-primary' : ''
+                            }`}
+                          />
+                        </button>
+
+                        <AnimatePresence>
+                          {isModelMenuOpen && (
+                            <motion.div
+                              initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                              className="absolute left-0 right-0 mt-2 z-50 bg-surface border border-outline-variant rounded-xl shadow-xl p-1.5 space-y-1 max-h-72 overflow-y-auto"
+                            >
+                              {CORRELATION_MODELS.map((model) => {
+                                const isSelected = model.id === geminiModel
+                                return (
+                                  <button
+                                    key={model.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setGeminiModel(model.id)
+                                      localStorage.setItem('sentronix_gemini_model', model.id)
+                                      setIsModelMenuOpen(false)
+                                    }}
+                                    className={`w-full px-3 py-2.5 rounded-lg flex items-center justify-between gap-3 text-left transition-colors ${
+                                      isSelected
+                                        ? 'bg-accent-soft border border-primary/25'
+                                        : 'hover:bg-surface-hover border border-transparent'
+                                    }`}
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-2">
+                                        <span className={`text-xs font-semibold ${isSelected ? 'text-primary' : 'text-on-surface'}`}>
+                                          {model.name}
+                                        </span>
+                                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${model.badgeClass}`}>
+                                          {model.badge}
+                                        </span>
+                                      </div>
+                                      <p className="text-[11px] text-text-muted truncate mt-0.5">{model.description}</p>
+                                    </div>
+                                    {isSelected && <Check size={15} className="text-primary flex-shrink-0" />}
+                                  </button>
+                                )
+                              })}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </>
+                    )
+                  })()}
                 </div>
 
                 <div className="pt-2">
@@ -218,6 +370,126 @@ export default function SettingsPage() {
                     </div>
                   </label>
                 </div>
+              </div>
+            </div>
+
+            {/* Appearance & Custom Theme Studio */}
+            <div className="bento-card space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
+                    <Palette size={20} className="text-primary" />
+                    Appearance & Custom Theme Studio
+                  </h3>
+                  <p className="font-body-sm text-body-sm text-text-muted mt-1">
+                    Switch between Light, Dark, or build your own Custom color theme.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updateTheme(DEFAULT_THEME_CONFIG)}
+                  className="px-3 py-1.5 rounded-lg border border-outline-variant text-xs font-medium text-text-secondary hover:text-primary flex items-center gap-1.5 self-start"
+                >
+                  <RotateCcw size={13} /> Reset Default
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 max-w-md">
+                {[
+                  { id: 'light', label: 'Light', Icon: Sun },
+                  { id: 'dark', label: 'Dark', Icon: Moon },
+                  { id: 'custom', label: 'Custom', Icon: Palette },
+                ].map(({ id, label, Icon }) => {
+                  const active = themeConfig.mode === id
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => updateTheme({ mode: id })}
+                      className={`py-2.5 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
+                        active
+                          ? 'bg-primary text-on-primary border-primary shadow-sm'
+                          : 'bg-surface-container-low text-on-surface border-outline-variant hover:border-primary/40'
+                      }`}
+                    >
+                      <Icon size={15} />
+                      {label}
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="space-y-2">
+                <span className="font-label-sm text-label-sm text-text-secondary block">Quick Theme Presets</span>
+                <div className="flex flex-wrap gap-2">
+                  {THEME_PRESETS.map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      onClick={() =>
+                        updateTheme({
+                          mode: 'custom',
+                          customBase: preset.base,
+                          primary: preset.primary,
+                          background: preset.background,
+                          surface: preset.surface,
+                          text: preset.text,
+                        })
+                      }
+                      className="px-3 py-1.5 rounded-xl border border-outline-variant bg-surface-container-low hover:border-primary/50 text-xs font-medium text-on-surface flex items-center gap-2 transition-colors"
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-black/15"
+                        style={{ backgroundColor: preset.primary }}
+                      />
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-outline-variant">
+                <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-text-secondary">Custom Base</span>
+                  <div className="flex gap-1">
+                    {['light', 'dark'].map((b) => (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => updateTheme({ mode: 'custom', customBase: b })}
+                        className={`flex-1 py-1 rounded-lg text-xs font-semibold capitalize border ${
+                          themeConfig.customBase === b
+                            ? 'bg-accent-soft text-primary border-primary/30'
+                            : 'border-outline-variant text-text-muted'
+                        }`}
+                      >
+                        {b}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {[
+                  { key: 'primary', label: 'Accent Color' },
+                  { key: 'background', label: 'Background' },
+                  { key: 'surface', label: 'Card Surface' },
+                  { key: 'text', label: 'Text Color' },
+                ].map(({ key, label }) => (
+                  <label
+                    key={key}
+                    className="p-3 rounded-xl bg-surface-container-low border border-outline-variant flex items-center justify-between gap-2 cursor-pointer hover:border-primary/40"
+                  >
+                    <div>
+                      <span className="text-[11px] font-semibold text-on-surface block">{label}</span>
+                      <span className="text-[10px] font-mono text-text-muted uppercase">{themeConfig[key]}</span>
+                    </div>
+                    <input
+                      type="color"
+                      value={themeConfig[key]}
+                      onChange={(e) => updateTheme({ mode: 'custom', [key]: e.target.value })}
+                      className="w-8 h-8 rounded-lg cursor-pointer border-0 bg-transparent p-0"
+                    />
+                  </label>
+                ))}
               </div>
             </div>
           </div>
@@ -436,40 +708,43 @@ export default function SettingsPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
                 <div>
                   <label className="font-label-sm text-label-sm text-text-secondary block mb-1">Semgrep SAST Ruleset</label>
-                  <select
+                  <KokonutSelect
                     value={semgrepRuleset}
-                    onChange={(e) => setSemgrepRuleset(e.target.value)}
-                    className="w-full bg-surface-container-low border border-border-subtle rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
-                  >
-                    <option value="p/security-audit">p/security-audit (Comprehensive Security Audit)</option>
-                    <option value="p/owasp-top-ten">p/owasp-top-ten (OWASP Top 10 Specific)</option>
-                    <option value="p/secrets">p/secrets (Hardcoded Tokens & Keys Only)</option>
-                  </select>
+                    onChange={setSemgrepRuleset}
+                    ariaLabel="Semgrep SAST Ruleset"
+                    options={[
+                      { value: 'p/security-audit', label: 'p/security-audit (Comprehensive Security Audit)' },
+                      { value: 'p/owasp-top-ten', label: 'p/owasp-top-ten (OWASP Top 10 Specific)' },
+                      { value: 'p/secrets', label: 'p/secrets (Hardcoded Tokens & Keys Only)' },
+                    ]}
+                  />
                 </div>
 
                 <div>
                   <label className="font-label-sm text-label-sm text-text-secondary block mb-1">Nuclei Minimum Severity Filter</label>
-                  <select
+                  <KokonutSelect
                     value={nucleiSeverity}
-                    onChange={(e) => setNucleiSeverity(e.target.value)}
-                    className="w-full bg-surface-container-low border border-border-subtle rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
-                  >
-                    <option value="critical,high">Critical & High (Minimize Noise)</option>
-                    <option value="critical,high,medium">Critical, High & Medium</option>
-                    <option value="all">All Severities (Including Info/Recon)</option>
-                  </select>
+                    onChange={setNucleiSeverity}
+                    ariaLabel="Nuclei Minimum Severity Filter"
+                    options={[
+                      { value: 'critical,high', label: 'Critical & High (Minimize Noise)' },
+                      { value: 'critical,high,medium', label: 'Critical, High & Medium' },
+                      { value: 'all', label: 'All Severities (Including Info/Recon)' },
+                    ]}
+                  />
                 </div>
 
                 <div>
                   <label className="font-label-sm text-label-sm text-text-secondary block mb-1">Steganography Extraction Depth</label>
-                  <select
+                  <KokonutSelect
                     value={stegThreshold}
-                    onChange={(e) => setStegThreshold(e.target.value)}
-                    className="w-full bg-surface-container-low border border-border-subtle rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
-                  >
-                    <option value="deep">Deep Signature & Trailing EOF Extraction</option>
-                    <option value="fast">Fast Header & Magic Byte Validation Only</option>
-                  </select>
+                    onChange={setStegThreshold}
+                    ariaLabel="Steganography Extraction Depth"
+                    options={[
+                      { value: 'deep', label: 'Deep Signature & Trailing EOF Extraction' },
+                      { value: 'fast', label: 'Fast Header & Magic Byte Validation Only' },
+                    ]}
+                  />
                 </div>
               </div>
             </div>
@@ -495,7 +770,7 @@ export default function SettingsPage() {
                     <span className="font-body-sm text-body-sm text-text-muted text-[12px]">Purge temporary scan artifacts and reset Redis cache counters.</span>
                   </div>
                   <button 
-                    onClick={() => alert("Cache cleared successfully!")}
+                    onClick={() => showPopupAlert('Cache cleared successfully!', { title: 'Cache Cleared', variant: 'success' })}
                     className="px-3 py-1.5 bg-surface-variant hover:bg-error-container text-on-surface hover:text-danger-offensive rounded font-label-sm text-label-sm transition-colors"
                   >
                     Purge Cache

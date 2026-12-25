@@ -49,24 +49,37 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await res.json();
 
       scanResult.style.display = "block";
+      const ageBadge = (data.domain_age_hours !== null && data.domain_age_hours !== undefined && data.domain_age_hours < 48)
+        ? ` • New Domain (${data.domain_age_hours}h old)`
+        : "";
+      const lexNote = (data.lexical_score !== undefined)
+        ? `Lexical Score: ${data.lexical_score}`
+        : "";
       if (data.is_phishing) {
         scanResult.className = "scan-result threat";
         scanResult.innerHTML = `
           <strong>⚠️ THREAT DETECTED [Risk: ${data.risk_score}/100]</strong><br>
-          Category: ${data.category.toUpperCase()}<br>
+          Category: ${data.category.toUpperCase()}${ageBadge}<br>
+          ${lexNote ? lexNote + "<br>" : ""}
           ${data.reasons.slice(0, 2).join("<br>")}
         `;
       } else {
         scanResult.className = "scan-result clean";
         scanResult.innerHTML = `
-          <strong>✓ CLEAN [Risk Score: ${data.risk_score}/100]</strong><br>
-          No phishing or malware signatures detected.
+          <strong>✓ ${data.category === "suspicious" ? "SUSPICIOUS" : "CLEAN"} [Risk Score: ${data.risk_score}/100]</strong>${ageBadge}<br>
+          ${lexNote ? lexNote + " • " : ""}No phishing or malware signatures detected.
         `;
       }
     } catch (err) {
       // Fallback local client-side evaluation if backend is offline
       scanResult.style.display = "block";
-      const isSus = url.includes("paypa1") || url.includes("g00gle") || url.includes("arnazon") || url.includes(".xyz");
+      let offlineHost = "";
+      try {
+        offlineHost = new URL(url.startsWith("http") ? url : `https://${url}`).hostname.toLowerCase();
+      } catch (e) {}
+      const isSus = /paypa[l1i]|g[0o]{2}gle|arnazon|rnicrosoft/i.test(offlineHost) && !/(paypal|google|amazon|microsoft)\.com$/.test(offlineHost)
+        || [".xyz", ".top", ".tk", ".ml", ".gq", ".cf"].some((tld) => offlineHost.endsWith(tld))
+        || offlineHost.includes("xn--");
       if (isSus) {
         scanResult.className = "scan-result threat";
         scanResult.innerHTML = `<strong>⚠️ SUSPICIOUS PATTERN (Offline Scanner)</strong><br>Typosquatting or high-abuse TLD pattern matched.`;

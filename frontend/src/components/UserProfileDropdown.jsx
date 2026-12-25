@@ -7,6 +7,7 @@ import {
 import { Link } from 'react-router-dom'
 import { getWorkspaceId, getUserProfile, resetWorkspaceId, clearAuthSession } from '../tenantSession'
 import AuthModal from './AuthModal'
+import { showPopupConfirm } from './kokonut/PopupDialog'
 
 export default function UserProfileDropdown() {
   const [isOpen, setIsOpen] = useState(false)
@@ -42,8 +43,12 @@ export default function UserProfileDropdown() {
     setTimeout(() => setSavedSuccess(false), 2500)
   }
 
-  const handleResetWorkspace = () => {
-    if (confirm('Create a new clean workspace? All previous live tests will remain isolated in your prior workspace.')) {
+  const handleResetWorkspace = async () => {
+    const ok = await showPopupConfirm(
+      'Create a new clean workspace? All previous live tests will remain isolated in your prior workspace.',
+      { title: 'New Clean Workspace', variant: 'warning', confirmText: 'Create Workspace', cancelText: 'Cancel' }
+    )
+    if (ok) {
       resetWorkspaceId()
       window.location.reload()
     }
@@ -161,18 +166,6 @@ export default function UserProfileDropdown() {
 
           {/* Navigation Links */}
           <div className="p-2 divide-y divide-outline-variant/40 text-xs">
-            <Link 
-              to="/arena" 
-              onClick={() => setIsOpen(false)}
-              className="flex items-center justify-between p-2 rounded-lg hover:bg-surface-hover text-on-surface transition-colors"
-            >
-              <div className="flex items-center gap-2">
-                <Swords size={15} className="text-primary" />
-                <span>Purple Team Arena</span>
-              </div>
-              <ChevronRight size={14} className="text-text-muted" />
-            </Link>
-
             <Link 
               to="/reports" 
               onClick={() => setIsOpen(false)}
