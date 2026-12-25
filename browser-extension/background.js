@@ -67,25 +67,19 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       if (data.is_phishing) {
         stats.blockedThreats++;
         chrome.storage.local.set({ stats });
-        const ageTxt = (data.domain_age_hours !== null && data.domain_age_hours !== undefined && data.domain_age_hours < 48)
-          ? ` (New domain: ${data.domain_age_hours}h old)`
-          : "";
         chrome.notifications.create({
           type: "basic",
           iconUrl: "icon.png",
-          title: `⚠️ SENTRONIX: PHISHING THREAT DETECTED${ageTxt}`,
-          message: `Risk Score: ${data.risk_score}/100 | Lexical: ${data.lexical_score ?? "N/A"}\nReasons: ${data.reasons.join(", ")}`,
+          title: "⚠️ SENTRONIX: PHISHING THREAT DETECTED",
+          message: `Risk Score: ${data.risk_score}/100\nReasons: ${data.reasons.join(", ")}`,
           priority: 2
         });
       } else {
-        const ageTxt = (data.domain_age_hours !== null && data.domain_age_hours !== undefined && data.domain_age_hours < 48)
-          ? ` | Domain age: ${data.domain_age_hours}h`
-          : "";
         chrome.notifications.create({
           type: "basic",
           iconUrl: "icon.png",
-          title: "✓ SentroniX: Link Checked",
-          message: `Status: ${(data.category || "clean").toUpperCase()} (Score: ${data.risk_score}/100${ageTxt}).`
+          title: "✓ SentroniX: Link is Clean",
+          message: `No phishing patterns detected (Score: ${data.risk_score}/100).`
         });
       }
     } catch (err) {
@@ -183,16 +177,10 @@ function showWindowsDownloadNotification(downloadItem) {
   });
 }
 
-// 1. Intercept newly initiated downloads (skip SentroniX local report exports so Excel/JSON downloads work smoothly)
+// 1. Intercept newly initiated downloads (e.g. Save Image As, direct clicks)
 chrome.downloads.onCreated.addListener((downloadItem) => {
   if (!downloadItem || !downloadItem.url) return;
   if (!downloadItem.url.startsWith("http") && !downloadItem.url.startsWith("blob")) return;
-  if (
-    downloadItem.url.startsWith("http://localhost:8000/api/v1/reports/") ||
-    downloadItem.url.startsWith("http://127.0.0.1:8000/api/v1/reports/")
-  ) {
-    return;
-  }
 
   // Immediately pause the download so the file is not written until user decides
   chrome.downloads.pause(downloadItem.id, () => {

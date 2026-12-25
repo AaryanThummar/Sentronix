@@ -1,12 +1,9 @@
 import React, { useState, useEffect } from 'react'
 import { Play, ShieldAlert, Code, Link, Archive, RefreshCw, X, FileText, ChevronRight, Wand2 } from 'lucide-react'
 import { apiFetch } from '../../apiConfig'
-import { setActiveProject } from '../../tenantSession'
-import KokonutSelect from '../kokonut/KokonutSelect'
 
 export default function AppDefenseTab({ onOpenPatch }) {
   const [sastPath, setSastPath] = useState('./backend')
-  const [sastPreset, setSastPreset] = useState('./backend')
   const [dastUrl, setDastUrl] = useState(() => 
     typeof window !== 'undefined' && window.location.hostname !== 'localhost' 
       ? window.location.origin 
@@ -14,7 +11,6 @@ export default function AppDefenseTab({ onOpenPatch }) {
   )
   const [dastType, setDastType] = useState('nuclei')
   const [scaPath, setScaPath] = useState('.')
-  const [scaPreset, setScaPreset] = useState('.')
 
   const [scanStatus, setScanStatus] = useState({
     sast: { state: 'Idle', scanId: null, error: null },
@@ -64,45 +60,21 @@ export default function AppDefenseTab({ onOpenPatch }) {
     }
   }
 
-  // Start DAST Scan (auto-creates/selects isolated Live Link project & separate report)
+  // Start DAST Scan
   const startDast = async () => {
     setScanStatus(prev => ({ ...prev, dast: { state: 'Queued', scanId: null, error: null } }))
     try {
-      let liveProject = null
-      if (dastUrl && dastUrl.trim()) {
-        try {
-          const projRes = await apiFetch('/api/v1/projects/live-link', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: dastUrl.trim() })
-          })
-          if (projRes.ok) {
-            const projData = await projRes.json()
-            if (projData.project) {
-              liveProject = projData.project
-              setActiveProject(liveProject)
-            }
-          }
-        } catch {
-          // fallback to current workspace if live-link creation fails
-        }
-      }
-
-      const customHeaders = liveProject?.workspace_id
-        ? { 'Content-Type': 'application/json', 'X-Tenant-ID': liveProject.workspace_id }
-        : { 'Content-Type': 'application/json' }
-
       const res = await apiFetch('/api/v1/defense/app/dast', {
         method: 'POST',
-        headers: customHeaders,
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ target_url: dastUrl, scan_type: dastType })
       })
       if (!res.ok) throw new Error("Trigger failed")
       const data = await res.json()
       setScanStatus(prev => ({ ...prev, dast: { state: 'Scanning', scanId: data.scan_id, error: null } }))
-
-      // Poll results and save separate report for the live link project
-      pollResults(data.scan_id, 'dast', liveProject)
+      
+      // Poll results
+      pollResults(data.scan_id, 'dast')
     } catch (err) {
       setScanStatus(prev => ({ ...prev, dast: { state: 'Failed', scanId: null, error: err.message } }))
     }
@@ -128,73 +100,15 @@ export default function AppDefenseTab({ onOpenPatch }) {
     }
   }
 
-  // Helper to archive a separate DAST report for a Live Link project
-  const saveLiveLinkReport = (proj, scanFindings) => {
-    if (!proj?.workspace_id) return
-    try {
-      const sevOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 }
-      const getFix = (f) => {
-        if (f.remediation) return f.remediation
-        const t = `${f.title || f.vulnerability_title || ''} ${f.cwe || f.cwe_id || ''} ${f.description || ''}`.toLowerCase()
-        if (t.includes('csrf') || t.includes('352')) return 'Enforce anti-CSRF tokens and set SameSite=Lax/Strict, HttpOnly, and Secure flags on session cookies.'
-        if (t.includes('cors') || t.includes('942')) return 'Replace wildcard Access-Control-Allow-Origin with an explicit allowlist of trusted origins.'
-        if (t.includes('x-frame') || t.includes('1021') || t.includes('clickjack')) return "Set X-Frame-Options: DENY and Content-Security-Policy: frame-ancestors 'self'."
-        if (t.includes('.git') || t.includes('538')) return 'Block public web access to .git and hidden metadata directories in server config.'
-        if (t.includes('tls') || t.includes('ssl') || t.includes('https')) return 'Enforce HTTPS with TLS 1.2/1.3 and valid CA-signed certificates.'
-        if (t.includes('header') || t.includes('csp') || t.includes('hsts') || t.includes('693')) return 'Configure Strict-Transport-Security, Content-Security-Policy, and X-Content-Type-Options: nosniff headers.'
-        return 'Apply vendor security patch, validate untrusted inputs, harden server headers, and re-scan.'
-      }
-      const sortedFindings = [...(scanFindings || [])]
-        .map((f) => ({
-          ...f,
-          severity: (f.severity || 'INFO').toUpperCase(),
-          remediation: getFix(f),
-        }))
-        .sort((a, b) => (sevOrder[a.severity] ?? 4) - (sevOrder[b.severity] ?? 4))
-
-      const key = `sentronix_reports_history_${proj.workspace_id}`
-      const existing = JSON.parse(localStorage.getItem(key) || '[]')
-      const crit = sortedFindings.filter(f => f.severity === 'CRITICAL').length
-      const high = sortedFindings.filter(f => f.severity === 'HIGH').length
-      const grade = crit > 0 ? 'D' : high > 0 ? 'C' : 'A'
-      const gradeLabel = crit > 0 ? 'High Risk' : high > 0 ? 'Medium Risk' : 'Hardened'
-      const newRep = {
-        id: `REP-${new Date().getFullYear()}-${String(existing.length + 1).padStart(3, '0')}`,
-        name: `DAST Live Link Audit (${proj.name})`,
-        projectName: proj.name,
-        projectPath: proj.folder_path,
-        isLiveLink: true,
-        workspaceId: proj.workspace_id,
-        type: 'TECHNICAL',
-        scope: 'dast',
-        date: new Date().toLocaleString(),
-        author: `${dastType.toUpperCase()} DAST Engine`,
-        findingsCount: sortedFindings.length,
-        findings: sortedFindings,
-        criticalCount: crit,
-        grade,
-        gradeLabel,
-        complianceScore: grade === 'A' ? '98%' : grade === 'B' ? '94%' : '88%',
-        summaryText: `[Target: ${proj.name} (${proj.folder_path})] Automated ${dastType.toUpperCase()} DAST security assessment identified ${sortedFindings.length} finding(s) with Grade ${grade} (${gradeLabel}).`,
-        status: 'Ready',
-        format: 'PDF / EXCEL / JSON',
-      }
-      localStorage.setItem(key, JSON.stringify([newRep, ...existing].slice(0, 30)))
-    } catch {
-      // ignore
-    }
-  }
-
   // Helper to simulate polling
-  const pollResults = async (scanId, key, liveProject = null) => {
+  const pollResults = async (scanId, key) => {
     let attempts = 0
     const maxAttempts = 5
     
     const interval = setInterval(async () => {
       attempts++
       try {
-        const headers = liveProject?.workspace_id ? { 'X-Tenant-ID': liveProject.workspace_id } : {}
-        const res = await apiFetch(`/api/v1/defense/app/results/${scanId}`, { headers })
+        const res = await apiFetch(`/api/v1/defense/app/results/${scanId}`)
         if (res.ok) {
           const data = await res.json()
           if (data.findings && data.findings.length > 0) {
@@ -203,9 +117,6 @@ export default function AppDefenseTab({ onOpenPatch }) {
               const filtered = prev.filter(f => !f.id.toString().startsWith(key))
               return [...data.findings, ...filtered]
             })
-            if (key === 'dast' && liveProject) {
-              saveLiveLinkReport(liveProject, data.findings)
-            }
             setScanStatus(prev => ({ ...prev, [key]: { ...prev[key], state: 'Completed' } }))
             clearInterval(interval)
             fetchAppData()
@@ -217,9 +128,6 @@ export default function AppDefenseTab({ onOpenPatch }) {
       }
       
       if (attempts >= maxAttempts) {
-        if (key === 'dast' && liveProject) {
-          saveLiveLinkReport(liveProject, [])
-        }
         setScanStatus(prev => ({ ...prev, [key]: { ...prev[key], state: 'Completed' } }))
         clearInterval(interval)
         fetchAppData()
@@ -272,30 +180,13 @@ export default function AppDefenseTab({ onOpenPatch }) {
             <p className="font-body-sm text-body-sm text-text-muted mb-4">Static analysis for hardcoded secrets, injection vulnerabilities, and weak cryptography.</p>
           </div>
           <div className="space-y-3">
-            <KokonutSelect
-              value={sastPreset}
-              onChange={(val) => {
-                setSastPreset(val)
-                if (val !== '__custom__') setSastPath(val)
-              }}
-              ariaLabel="Select Semgrep SAST target"
-              options={[
-                { value: './backend', label: 'Backend API (./backend)' },
-                { value: './frontend', label: 'Frontend SPA (./frontend)' },
-                { value: '.', label: 'Full Workspace Root (.)' },
-                { value: './browser-extension', label: 'Browser Extension (./browser-extension)' },
-                { value: '__custom__', label: 'Custom Path...' },
-              ]}
+            <input 
+              type="text" 
+              value={sastPath}
+              onChange={(e) => setSastPath(e.target.value)}
+              placeholder="Local directory (e.g. ./backend)"
+              className="w-full bg-surface-container-low border border-border-subtle rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
             />
-            {sastPreset === '__custom__' && (
-              <input 
-                type="text" 
-                value={sastPath}
-                onChange={(e) => setSastPath(e.target.value)}
-                placeholder="Enter custom folder or file path (e.g. ./src)"
-                className="w-full bg-surface-container-low border border-border-subtle rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
-              />
-            )}
             <div className="flex items-center justify-between">
               <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${scanStatus.sast.state === 'Completed' ? 'bg-success-defensive/10 text-success-defensive' : scanStatus.sast.state === 'Scanning' ? 'bg-primary-container text-on-primary' : 'bg-surface-variant text-text-muted'}`}>
                 {scanStatus.sast.state}
@@ -329,16 +220,14 @@ export default function AppDefenseTab({ onOpenPatch }) {
                 placeholder="Target URL (e.g. http://localhost)"
                 className="flex-1 bg-surface-container-low border border-border-subtle rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
               />
-              <KokonutSelect
-                value={dastType}
-                onChange={setDastType}
-                ariaLabel="Select DAST scanner"
-                className="w-36"
-                options={[
-                  { value: 'nuclei', label: 'Nuclei' },
-                  { value: 'zap', label: 'OWASP ZAP' },
-                ]}
-              />
+              <select 
+                value={dastType} 
+                onChange={(e) => setDastType(e.target.value)}
+                className="bg-surface-container-low border border-border-subtle rounded-lg px-2 py-1 font-label-md text-label-md text-on-surface"
+              >
+                <option value="nuclei">Nuclei</option>
+                <option value="zap">OWASP ZAP</option>
+              </select>
             </div>
             <div className="flex items-center justify-between">
               <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${scanStatus.dast.state === 'Completed' ? 'bg-success-defensive/10 text-success-defensive' : scanStatus.dast.state === 'Scanning' ? 'bg-primary-container text-on-primary' : 'bg-surface-variant text-text-muted'}`}>
@@ -365,31 +254,13 @@ export default function AppDefenseTab({ onOpenPatch }) {
             <p className="font-body-sm text-body-sm text-text-muted mb-4">Software composition analysis scanning for vulnerable third-party modules and CVE references.</p>
           </div>
           <div className="space-y-3">
-            <KokonutSelect
-              value={scaPreset}
-              onChange={(val) => {
-                setScaPreset(val)
-                if (val !== '__custom__') setScaPath(val)
-              }}
-              ariaLabel="Select Trivy SCA target"
-              options={[
-                { value: '.', label: 'Full Workspace Root (.)' },
-                { value: './backend/requirements.txt', label: 'Python Dependencies (./backend/requirements.txt)' },
-                { value: './frontend/package.json', label: 'Node Dependencies (./frontend/package.json)' },
-                { value: './backend', label: 'Backend Directory (./backend)' },
-                { value: './frontend', label: 'Frontend Directory (./frontend)' },
-                { value: '__custom__', label: 'Custom Path...' },
-              ]}
+            <input 
+              type="text" 
+              value={scaPath}
+              onChange={(e) => setScaPath(e.target.value)}
+              placeholder="Package path (e.g. .)"
+              className="w-full bg-surface-container-low border border-border-subtle rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
             />
-            {scaPreset === '__custom__' && (
-              <input 
-                type="text" 
-                value={scaPath}
-                onChange={(e) => setScaPath(e.target.value)}
-                placeholder="Enter custom package or folder path (e.g. ./package-lock.json)"
-                className="w-full bg-surface-container-low border border-border-subtle rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
-              />
-            )}
             <div className="flex items-center justify-between">
               <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${scanStatus.sca.state === 'Completed' ? 'bg-success-defensive/10 text-success-defensive' : scanStatus.sca.state === 'Scanning' ? 'bg-primary-container text-on-primary' : 'bg-surface-variant text-text-muted'}`}>
                 {scanStatus.sca.state}

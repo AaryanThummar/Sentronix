@@ -3,13 +3,9 @@ import { createPortal } from 'react-dom'
 import { 
   Sparkles, CheckCircle2, AlertTriangle, Copy, Check, ExternalLink, 
   RefreshCw, ShieldCheck, Terminal, FileCode, CheckSquare, X, GitPullRequest, ArrowRight,
-  Send, Key, ChevronDown, ChevronUp, Clock, Info, Wand2, Download, Shield, ArrowUpRight,
-  Maximize2, Minimize2, Save
+  Send, Key, ChevronDown, ChevronUp, Clock, Info, Wand2, Download, Shield, ArrowUpRight
 } from 'lucide-react'
-import { API_BASE_URL, apiFetch } from '../apiConfig'
-import { getActiveProject } from '../tenantSession'
-import SentronixLogoLoader from './kokonut/SentronixLogoLoader'
-import { showPopupAlert } from './kokonut/PopupDialog'
+import { API_BASE_URL } from '../apiConfig'
 
 export default function AIPatchModal({ finding, isOpen = true, onClose, onRemediated }) {
   const [activeTab, setActiveTab] = useState('diff') // 'diff', 'explanation', 'verification'
@@ -19,15 +15,6 @@ export default function AIPatchModal({ finding, isOpen = true, onClose, onRemedi
   const [copied, setCopied] = useState(false)
   const [applied, setApplied] = useState(false)
   const [isApplying, setIsApplying] = useState(false)
-  const [isFullScreen, setIsFullScreen] = useState(true)
-
-  // Direct File Code Workspace States
-  const [fileContent, setFileContent] = useState('')
-  const [loadingFile, setLoadingFile] = useState(false)
-  const [fileLoadError, setFileLoadError] = useState(null)
-  const [isDirectPatching, setIsDirectPatching] = useState(false)
-  const [directPatchMsg, setDirectPatchMsg] = useState(null)
-  const [directPatchError, setDirectPatchError] = useState(null)
   
   // Custom API Key overrides
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('sentronix_gemini_key') || localStorage.getItem('sentronix_gemini_api_key') || '')
@@ -56,82 +43,9 @@ export default function AIPatchModal({ finding, isOpen = true, onClose, onRemedi
       setApplied(false)
       setJiraStatus(null)
       setGithubStatus(null)
-      setDirectPatchMsg(null)
-      setDirectPatchError(null)
       fetchPatch()
-      fetchTargetFile()
     }
   }, [finding, isOpen])
-
-  const fetchTargetFile = async () => {
-    const activeProj = getActiveProject()
-    if (!activeProj?.id || !finding?.location) {
-      setFileContent('')
-      setFileLoadError('Open a local project workspace to load and edit the target file directly.')
-      return
-    }
-    setLoadingFile(true)
-    setFileLoadError(null)
-    try {
-      const res = await apiFetch(`/api/v1/projects/${activeProj.id}/file?path=${encodeURIComponent(finding.location)}`)
-      if (res.ok) {
-        const data = await res.json()
-        setFileContent(data.content || '')
-      } else {
-        setFileContent('')
-        setFileLoadError(`File "${finding.location}" is not on local disk in project "${activeProj.name}".`)
-      }
-    } catch {
-      setFileContent('')
-      setFileLoadError('Unable to load target file from project workspace.')
-    } finally {
-      setLoadingFile(false)
-    }
-  }
-
-  const handleAutoReplaceInEditor = () => {
-    if (!patchData?.vulnerable_snippet || !patchData?.remediated_snippet) return
-    if (fileContent.includes(patchData.vulnerable_snippet)) {
-      setFileContent(fileContent.replace(patchData.vulnerable_snippet, patchData.remediated_snippet))
-      setDirectPatchMsg('Replaced vulnerable snippet in editor. Click "Patch File Directly" to save to disk.')
-      setDirectPatchError(null)
-    } else {
-      setDirectPatchError('Exact snippet not matched automatically—review and edit the code on the left, then click "Patch File Directly".')
-    }
-  }
-
-  const handleDirectFilePatch = async () => {
-    const activeProj = getActiveProject()
-    if (!activeProj?.id || !finding?.location) {
-      setDirectPatchError('No active local project selected.')
-      return
-    }
-    setIsDirectPatching(true)
-    setDirectPatchMsg(null)
-    setDirectPatchError(null)
-    try {
-      const res = await apiFetch(`/api/v1/projects/${activeProj.id}/apply-patch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          file_path: finding.location,
-          new_content: fileContent,
-        }),
-      })
-      if (res.ok) {
-        setDirectPatchMsg(`Patched "${finding.location}" directly on disk!`)
-        setApplied(true)
-        if (onRemediated) onRemediated(finding.id)
-      } else {
-        const err = await res.json().catch(() => ({}))
-        setDirectPatchError(err.detail || `Direct patch failed (${res.status})`)
-      }
-    } catch (err) {
-      setDirectPatchError(err.message || 'Failed to write patched file.')
-    } finally {
-      setIsDirectPatching(false)
-    }
-  }
 
   const fetchPatch = async (overrideKey) => {
     setLoading(true)
@@ -223,7 +137,7 @@ export default function AIPatchModal({ finding, isOpen = true, onClose, onRemedi
       const data = await res.json()
       setJiraStatus(data)
     } catch (err) {
-      showPopupAlert('Failed to connect to Jira: ' + err.message, { title: 'Jira Connection Error', variant: 'danger' })
+      alert('Failed to connect to Jira: ' + err.message)
     } finally {
       setIsJiraLoading(false)
     }
@@ -260,7 +174,7 @@ export default function AIPatchModal({ finding, isOpen = true, onClose, onRemedi
       setGithubStatus(data)
       setShowGitHubDrawer(false)
     } catch (err) {
-      showPopupAlert('Failed to create GitHub PR: ' + err.message, { title: 'GitHub PR Error', variant: 'danger' })
+      alert('Failed to create GitHub PR: ' + err.message)
     } finally {
       setIsGitHubLoading(false)
     }
@@ -288,7 +202,7 @@ export default function AIPatchModal({ finding, isOpen = true, onClose, onRemedi
         if (onRemediated) onRemediated(finding.id)
       }
     } catch (err) {
-      showPopupAlert('Error applying remediation: ' + err.message, { title: 'Remediation Error', variant: 'danger' })
+      alert('Error applying remediation: ' + err.message)
     } finally {
       setIsApplying(false)
     }
@@ -297,8 +211,8 @@ export default function AIPatchModal({ finding, isOpen = true, onClose, onRemedi
   if (!finding) return null
 
   return createPortal(
-    <div className={`fixed inset-0 z-[9999] flex items-center justify-center bg-black/75 backdrop-blur-md animate-fade-in overflow-y-auto ${isFullScreen ? 'p-0' : 'p-2 sm:p-4'}`}>
-      <div className={`bg-surface border border-border-strong shadow-2xl overflow-hidden flex flex-col ${isFullScreen ? 'w-screen h-screen rounded-none max-w-none max-h-none m-0' : 'rounded-2xl w-[96%] sm:w-[92%] md:w-[88%] lg:w-[82%] xl:w-[75%] max-w-5xl my-4 sm:my-8 max-h-[92vh]'}`}>
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-2 sm:p-4 bg-black/75 backdrop-blur-md animate-fade-in overflow-y-auto">
+      <div className="bg-surface border border-border-strong rounded-2xl w-[96%] sm:w-[92%] md:w-[88%] lg:w-[82%] xl:w-[75%] max-w-5xl shadow-2xl overflow-hidden flex flex-col my-4 sm:my-8 max-h-[92vh]">
         
         {/* Modal Header */}
         <div className="p-6 border-b border-border-strong bg-surface-container-low flex items-start justify-between">
@@ -333,22 +247,12 @@ export default function AIPatchModal({ finding, isOpen = true, onClose, onRemedi
             </p>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setIsFullScreen((p) => !p)}
-              title={isFullScreen ? 'Exit full screen' : 'Full screen'}
-              className="p-2 rounded-lg text-text-muted hover:text-primary hover:bg-surface-hover transition-colors"
-            >
-              {isFullScreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-            </button>
-            <button 
-              onClick={onClose}
-              className="p-2 rounded-lg text-text-muted hover:text-on-surface hover:bg-surface-hover transition-colors"
-            >
-              <X size={20} />
-            </button>
-          </div>
+          <button 
+            onClick={onClose}
+            className="p-2 rounded-lg text-text-muted hover:text-on-surface hover:bg-surface-hover transition-colors"
+          >
+            <X size={20} />
+          </button>
         </div>
 
         {/* BYOK (Bring Your Own Key) Bar */}
@@ -441,7 +345,7 @@ export default function AIPatchModal({ finding, isOpen = true, onClose, onRemedi
         <div className="p-6 overflow-y-auto flex-1 space-y-4">
           {loading && (
             <div className="py-16 flex flex-col items-center justify-center space-y-4 text-center">
-              <SentronixLogoLoader size={52} />
+              <RefreshCw className="text-primary animate-spin" size={36} />
               <p className="text-sm font-medium text-on-surface">Generating AI Remediation Patch...</p>
               <p className="text-xs text-text-muted max-w-sm">Correlating static AST rules, calculating secure parameterization, and producing unified diff.</p>
             </div>
@@ -464,121 +368,60 @@ export default function AIPatchModal({ finding, isOpen = true, onClose, onRemedi
 
           {!loading && patchData && (
             <>
-              {/* Tab 1: Split Code Workspace + Diff View */}
+              {/* Tab 1: Diff View */}
               {activeTab === 'diff' && (
-                <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-                  {/* Left: Target File Needing Improvement & Direct Editor */}
-                  <div className="xl:col-span-6 flex flex-col rounded-xl border border-outline-variant bg-surface-container-low overflow-hidden">
-                    <div className="px-4 py-2.5 bg-surface-container border-b border-outline-variant flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="text-[10px] uppercase tracking-wider font-bold text-danger-offensive block">
-                          File Needing Improvement
-                        </span>
-                        <span className="text-xs font-mono font-bold text-primary truncate block" title={finding.location}>
-                          {finding.location}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {patchData?.vulnerable_snippet && patchData?.remediated_snippet && fileContent && (
-                          <button
-                            type="button"
-                            onClick={handleAutoReplaceInEditor}
-                            className="px-2.5 py-1.5 rounded-lg bg-accent-soft text-primary border border-primary/20 text-[11px] font-semibold hover:bg-primary/15 transition-colors"
-                          >
-                            Auto-Insert Fix
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleDirectFilePatch}
-                          disabled={isDirectPatching || loadingFile || !fileContent}
-                          className="px-3 py-1.5 rounded-lg bg-success-defensive text-white text-[11px] font-bold flex items-center gap-1.5 hover:opacity-90 transition-opacity disabled:opacity-50"
-                        >
-                          {isDirectPatching ? <RefreshCw size={12} className="animate-spin" /> : <Save size={12} />}
-                          {isDirectPatching ? 'Patching...' : 'Patch File Directly'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {directPatchMsg && (
-                      <div className="px-4 py-2 bg-success-defensive/10 border-b border-success-defensive/25 text-xs text-success-defensive font-semibold flex items-center gap-1.5">
-                        <CheckCircle2 size={14} /> {directPatchMsg}
-                      </div>
-                    )}
-                    {directPatchError && (
-                      <div className="px-4 py-2 bg-error-container/30 border-b border-error-container text-xs text-danger-offensive font-medium">
-                        {directPatchError}
-                      </div>
-                    )}
-
-                    {loadingFile ? (
-                      <div className="p-8 text-center text-xs text-text-muted">Loading {finding.location}...</div>
-                    ) : fileLoadError ? (
-                      <div className="p-6 text-xs text-text-muted">{fileLoadError}</div>
-                    ) : (
-                      <textarea
-                        value={fileContent}
-                        onChange={(e) => setFileContent(e.target.value)}
-                        spellCheck={false}
-                        className="flex-1 min-h-[380px] w-full p-4 bg-surface-container-lowest text-xs font-mono text-on-surface leading-relaxed focus:outline-none resize-none"
-                      />
-                    )}
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
+                      Proposed Unified Diff Patch:
+                    </span>
+                    <span className="text-[11px] text-text-muted">
+                      Standards: {patchData.owasp_category || 'OWASP Top 10'}
+                    </span>
                   </div>
 
-                  {/* Right: Proposed Unified Diff & Rationale */}
-                  <div className="xl:col-span-6 space-y-4 flex flex-col">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
-                        Proposed Unified Diff Patch:
-                      </span>
-                      <span className="text-[11px] text-text-muted">
-                        Standards: {patchData.owasp_category || 'OWASP Top 10'}
-                      </span>
+                  {/* Syntax Highlighted Unified Diff Display */}
+                  <div className="rounded-xl border border-border-strong bg-[#0d1117] font-mono text-xs overflow-x-auto shadow-inner">
+                    <div className="bg-[#161b22] px-4 py-2 border-b border-border-strong text-text-muted text-[11px] flex justify-between items-center">
+                      <span>{finding.location}</span>
+                      <span>Unified Git Diff</span>
                     </div>
+                    <div className="p-3 text-[12px] leading-relaxed space-y-0.5">
+                      {patchData.diff ? (
+                        patchData.diff.split('\n').map((line, idx) => {
+                          let lineStyle = 'text-gray-300'
+                          let bgStyle = ''
+                          if (line.startsWith('---') || line.startsWith('+++')) {
+                            lineStyle = 'text-gray-400 font-bold'
+                          } else if (line.startsWith('@@')) {
+                            lineStyle = 'text-cyan-400 bg-cyan-950/30 px-1 rounded'
+                          } else if (line.startsWith('-')) {
+                            lineStyle = 'text-rose-400'
+                            bgStyle = 'bg-rose-950/40 -mx-3 px-3 block'
+                          } else if (line.startsWith('+')) {
+                            lineStyle = 'text-emerald-400'
+                            bgStyle = 'bg-emerald-950/40 -mx-3 px-3 block'
+                          }
+                          return (
+                            <div key={idx} className={`${bgStyle} whitespace-pre`}>
+                              <span className={lineStyle}>{line}</span>
+                            </div>
+                          )
+                        })
+                      ) : (
+                        <pre className="text-emerald-400 whitespace-pre-wrap">{patchData.remediated_snippet}</pre>
+                      )}
+                    </div>
+                  </div>
 
-                    {/* Syntax Highlighted Unified Diff Display */}
-                    <div className="rounded-xl border border-border-strong bg-[#0d1117] font-mono text-xs overflow-x-auto shadow-inner flex-1">
-                      <div className="bg-[#161b22] px-4 py-2 border-b border-border-strong text-text-muted text-[11px] flex justify-between items-center">
-                        <span>{finding.location}</span>
-                        <span>Unified Git Diff</span>
-                      </div>
-                      <div className="p-3 text-[12px] leading-relaxed space-y-0.5">
-                        {patchData.diff ? (
-                          patchData.diff.split('\n').map((line, idx) => {
-                            let lineStyle = 'text-gray-300'
-                            let bgStyle = ''
-                            if (line.startsWith('---') || line.startsWith('+++')) {
-                              lineStyle = 'text-gray-400 font-bold'
-                            } else if (line.startsWith('@@')) {
-                              lineStyle = 'text-cyan-400 bg-cyan-950/30 px-1 rounded'
-                            } else if (line.startsWith('-')) {
-                              lineStyle = 'text-rose-400'
-                              bgStyle = 'bg-rose-950/40 -mx-3 px-3 block'
-                            } else if (line.startsWith('+')) {
-                              lineStyle = 'text-emerald-400'
-                              bgStyle = 'bg-emerald-950/40 -mx-3 px-3 block'
-                            }
-                            return (
-                              <div key={idx} className={`${bgStyle} whitespace-pre`}>
-                                <span className={lineStyle}>{line}</span>
-                              </div>
-                            )
-                          })
-                        ) : (
-                          <pre className="text-emerald-400 whitespace-pre-wrap">{patchData.remediated_snippet}</pre>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Summary Box */}
-                    <div className="p-4 bg-surface-container-low border border-border-subtle rounded-xl space-y-1.5">
-                      <span className="text-xs font-bold text-on-surface flex items-center gap-1.5">
-                        <Shield size={14} className="text-primary" /> Remediation Rationale:
-                      </span>
-                      <p className="text-xs text-text-secondary leading-relaxed">
-                        {patchData.explanation}
-                      </p>
-                    </div>
+                  {/* Summary Box */}
+                  <div className="p-4 bg-surface-container-low border border-border-subtle rounded-xl space-y-1.5">
+                    <span className="text-xs font-bold text-on-surface flex items-center gap-1.5">
+                      <Shield size={14} className="text-primary" /> Remediation Rationale:
+                    </span>
+                    <p className="text-xs text-text-secondary leading-relaxed">
+                      {patchData.explanation}
+                    </p>
                   </div>
                 </div>
               )}

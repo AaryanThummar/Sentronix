@@ -65,6 +65,37 @@ export default function NotificationCenter() {
         // ignore
       }
 
+      // 2. Fetch Red Team simulated strikes scoped to this workspace
+      try {
+        const resStrikes = await apiFetch('/api/v1/red-team/history')
+        if (resStrikes.ok) {
+          const strikes = await resStrikes.json()
+          strikes.slice(0, 5).forEach((s, idx) => {
+            combined.push({
+              id: `strike-${s.strike_id || idx}`,
+              type: 'strike',
+              title: `[Adversary Strike] ${s.title}`,
+              severity: s.severity || 'CRITICAL',
+              tool: 'Red Team Simulator',
+              location: s.red_team?.target_endpoint || '/api/v1',
+              description: `Emulated ${s.mitre_technique || 'Attack Vector'}. Injected: ${s.red_team?.injected_payload || ''}`,
+              timestamp: s.timestamp || 'Recent',
+              read: false,
+              rawFinding: {
+                id: s.db_finding_id || 900 + idx,
+                title: s.title,
+                severity: s.severity,
+                tool: 'Red Team Simulator',
+                location: s.red_team?.target_endpoint,
+                description: s.purple_team_convergence?.summary || 'Adversary strike simulation'
+              }
+            })
+          })
+        }
+      } catch (e) {
+        // ignore
+      }
+
       // Fallback default notifications if backend findings are empty
       if (combined.length === 0) {
         const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://sentronix.internal'
@@ -86,6 +117,25 @@ export default function NotificationCenter() {
               tool: 'Nuclei',
               location: `${currentOrigin}/server-status`,
               description: 'Vulnerable Apache HTTP server instance.'
+            }
+          },
+          {
+            id: 'default-2',
+            type: 'strike',
+            title: '[Adversary Strike] SQL Injection Auth Bypass',
+            severity: 'CRITICAL',
+            tool: 'Red Team Simulator',
+            location: '/api/v1/auth/login',
+            description: 'Adversary injected boolean tautology (T1190). Intercepted by WAF AST rule.',
+            timestamp: '12m ago',
+            read: false,
+            rawFinding: {
+              id: 2,
+              title: 'SQL Injection Auth Bypass',
+              severity: 'CRITICAL',
+              tool: 'Red Team Simulator',
+              location: '/api/v1/auth/login',
+              description: 'SQL injection tautology detected.'
             }
           },
           {
@@ -213,27 +263,27 @@ export default function NotificationCenter() {
 
       {/* Dropdown Flyout Panel */}
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-[420px] max-w-[92vw] bg-surface shadow-2xl border border-outline-variant rounded-2xl z-50 overflow-hidden animate-fadeIn">
+        <div className="absolute right-0 mt-2 w-96 max-w-[90vw] bento-card bg-surface shadow-2xl border border-outline-variant rounded-xl z-50 overflow-hidden animate-fadeIn">
           
           {/* Header */}
-          <div className="px-4 py-3 border-b border-outline-variant flex items-center justify-between gap-2 bg-surface-container-low">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-on-surface font-bold text-sm whitespace-nowrap">
-                Security Alerts
+          <div className="p-3.5 border-b border-outline-variant flex items-center justify-between bg-surface-container-low">
+            <div className="flex items-center gap-2">
+              <span className="font-headline-sm text-headline-sm text-on-surface font-bold text-sm">
+                Security Alerts & Telemetry
               </span>
               {unreadCount > 0 && (
-                <span className="font-label-sm text-[10px] bg-error-container/40 text-danger-offensive px-2 py-0.5 rounded-full font-bold whitespace-nowrap flex-shrink-0">
+                <span className="font-label-sm text-[10px] bg-error-container/40 text-danger-offensive px-1.5 py-0.5 rounded font-bold">
                   {unreadCount} new
                 </span>
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 flex-shrink-0">
+            <div className="flex items-center gap-2">
               {unreadCount > 0 && (
                 <button 
                   type="button"
                   onClick={markAllAsRead}
-                  className="text-[11px] font-label-md text-text-secondary hover:text-primary flex items-center gap-1 transition-colors whitespace-nowrap"
+                  className="text-[11px] font-label-md text-text-secondary hover:text-primary flex items-center gap-1 transition-colors"
                 >
                   <Check size={12} />
                   Mark read
@@ -243,7 +293,7 @@ export default function NotificationCenter() {
                 <button 
                   type="button"
                   onClick={clearAllNotifications}
-                  className="text-[11px] font-label-md text-text-muted hover:text-danger-offensive flex items-center gap-1 transition-colors whitespace-nowrap"
+                  className="text-[11px] font-label-md text-text-muted hover:text-danger-offensive flex items-center gap-1 transition-colors"
                   title="Clear all alerts"
                 >
                   <Trash2 size={12} />
@@ -254,7 +304,7 @@ export default function NotificationCenter() {
           </div>
 
           {/* Filter Tabs */}
-          <div className="flex items-center gap-1.5 px-3.5 py-2 border-b border-outline-variant bg-surface text-xs">
+          <div className="flex items-center gap-1 px-3 py-2 border-b border-outline-variant bg-surface text-xs overflow-x-auto">
             <button 
               onClick={() => setActiveFilter('all')}
               className={`px-2.5 py-1 rounded-md font-medium text-xs transition-colors ${
