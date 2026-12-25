@@ -2,7 +2,6 @@
 // Generates and persists a unique workspace ID per browser session, ensuring multi-user isolation on cloud deployments.
 
 const WORKSPACE_KEY = 'sentronix_workspace_id'
-const ACTIVE_PROJECT_KEY = 'sentronix_active_project'
 const AUTH_TOKEN_KEY = 'sentronix_auth_token'
 const USER_PROFILE_KEY = 'sentronix_user_profile'
 
@@ -43,34 +42,6 @@ export function resetWorkspaceId() {
     : `ws-${randomHex}`
   localStorage.setItem(WORKSPACE_KEY, newWsId)
   return newWsId
-}
-
-export function setWorkspaceId(wsId) {
-  if (typeof window === 'undefined' || !wsId) return
-  localStorage.setItem(WORKSPACE_KEY, wsId)
-}
-
-export function getActiveProject() {
-  if (typeof window === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(ACTIVE_PROJECT_KEY)
-    return raw ? JSON.parse(raw) : null
-  } catch {
-    return null
-  }
-}
-
-export function setActiveProject(project) {
-  if (typeof window === 'undefined') return
-  if (project) {
-    localStorage.setItem(ACTIVE_PROJECT_KEY, JSON.stringify(project))
-    if (project.workspace_id) {
-      localStorage.setItem(WORKSPACE_KEY, project.workspace_id)
-    }
-  } else {
-    localStorage.removeItem(ACTIVE_PROJECT_KEY)
-  }
-  window.dispatchEvent(new CustomEvent('sentronix-project-changed', { detail: project }))
 }
 
 /**

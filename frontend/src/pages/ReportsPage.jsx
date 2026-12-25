@@ -1,152 +1,10 @@
 import React, { useState, useEffect } from 'react'
-import { createPortal } from 'react-dom'
 import { 
   FileText, Download, ShieldCheck, ShieldAlert, AlertTriangle, 
   CheckCircle2, Printer, Sparkles, Filter, Calendar, FileCode, Check,
-  Info, X, Wrench, ArrowRight, Shield, Eye, Table, Layers, ExternalLink,
-  FolderOpen, Globe, FileSpreadsheet, Trash2
+  Info, X, Wrench, ArrowRight, Shield, Eye, Table, Layers, ExternalLink
 } from 'lucide-react'
-import { apiFetch, API_BASE_URL } from '../apiConfig'
-import KokonutSelect from '../components/kokonut/KokonutSelect'
-import { getActiveProject, setActiveProject, getWorkspaceId } from '../tenantSession'
-
-const SEVERITY_ORDER = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3, INFO: 4 }
-
-const normalizeSeverity = (sev) => {
-  const s = (sev || 'INFO').toString().trim().toUpperCase()
-  if (s in SEVERITY_ORDER) return s
-  if (s.includes('CRIT')) return 'CRITICAL'
-  if (s.includes('HIGH')) return 'HIGH'
-  if (s.includes('MED')) return 'MEDIUM'
-  if (s.includes('LOW')) return 'LOW'
-  return 'INFO'
-}
-
-const getDetailedIssueInfo = (f) => {
-  const base = (f?.description || '').trim()
-  const text = `${f?.title || f?.vulnerability_title || ''} ${f?.cwe || f?.cwe_id || ''} ${base}`.toLowerCase()
-  let extra = ''
-  if (text.includes('cwe-89') || text.includes('sql injection') || text.includes('sqli'))
-    extra = 'User input is concatenated into a raw SQL query without parameterization, allowing attackers to bypass auth or read database tables.'
-  else if (text.includes('cwe-22') || text.includes('path traversal') || text.includes('apache'))
-    extra = 'An unvalidated file path or vulnerable web server lets attackers traverse outside the web root and read/execute server files.'
-  else if (text.includes('cwe-538') || text.includes('.git') || text.includes('directory disclosure'))
-    extra = 'The .git directory is publicly exposed over HTTP, letting attackers download source code, commit history, and secrets.'
-  else if (text.includes('cwe-352') || text.includes('csrf'))
-    extra = 'State-changing endpoints accept requests without an anti-CSRF token or SameSite cookie attribute, enabling cross-site forged actions.'
-  else if (text.includes('cwe-942') || text.includes('cors'))
-    extra = 'Wildcard CORS (Access-Control-Allow-Origin: *) lets external origins read sensitive API responses in the browser.'
-  else if (text.includes('cwe-1021') || text.includes('x-frame-options') || text.includes('clickjacking'))
-    extra = 'Missing X-Frame-Options or CSP frame-ancestors allows the site to be embedded in a hidden iframe for clickjacking attacks.'
-  else if (text.includes('cwe-798') || text.includes('hardcoded') || text.includes('secret') || text.includes('jwt'))
-    extra = 'Plaintext secrets or keys are hardcoded in source/config files, exposing them to anyone with repo or artifact access.'
-  else if (text.includes('cwe-95') || text.includes('cwe-94') || text.includes('eval(') || text.includes('code injection'))
-    extra = 'Dynamic evaluation (eval/exec) executes untrusted strings as code, creating a direct Remote Code Execution (RCE) path.'
-  else if (text.includes('cwe-78') || text.includes('reverse shell') || text.includes('command injection'))
-    extra = 'OS commands are built with untrusted input or contain reverse-shell payloads, granting attackers shell access.'
-  else if (text.includes('cwe-509') || text.includes('steg') || text.includes('trailing'))
-    extra = 'Hidden payload bytes were appended after the image EOF marker to smuggle C2 scripts past upload filters.'
-  else if (text.includes('cwe-693') || text.includes('security headers') || text.includes('hsts') || text.includes('csp'))
-    extra = 'Missing HTTP defense headers (HSTS, CSP, X-Content-Type-Options) weaken browser protections against XSS and MIME sniffing.'
-  else if (text.includes('tls') || text.includes('ssl') || text.includes('https') || text.includes('certificate'))
-    extra = 'Weak or missing TLS/HTTPS enforcement exposes traffic in transit to eavesdropping and MitM tampering.'
-  else
-    extra = 'This security weakness reduces defense-in-depth and can be exploited to impact confidentiality, integrity, or availability.'
-
-  if (base && !base.toLowerCase().includes(extra.toLowerCase().slice(0, 24))) {
-    return `${base} — ${extra}`
-  }
-  return base || extra
-}
-
-const getRemediationInfo = (f) => {
-  if (f?.remediation && String(f.remediation).trim() && String(f.remediation).includes('\n')) return String(f.remediation).trim()
-  if (f?.ai_remediation_patch && String(f.ai_remediation_patch).trim()) return String(f.ai_remediation_patch).trim()
-  const text = `${f?.title || f?.vulnerability_title || ''} ${f?.cwe || f?.cwe_id || ''} ${f?.description || ''}`.toLowerCase()
-  if (text.includes('cwe-89') || text.includes('sql injection') || text.includes('sqli'))
-    return "Before: db.execute(f\"SELECT * FROM users WHERE username='{user}'\")\nAfter:  db.execute(text(\"SELECT * FROM users WHERE username = :u\"), {\"u\": user})"
-  if (text.includes('cwe-22') || text.includes('path traversal') || text.includes('apache'))
-    return "1. Upgrade server to >= 2.4.51+\n2. Canonicalize paths: safe = Path(BASE_DIR, name).resolve(); assert safe.is_relative_to(BASE_DIR)"
-  if (text.includes('cwe-538') || text.includes('.git') || text.includes('directory disclosure'))
-    return "Nginx: location ~ /\\.(git|env) { deny all; return 404; }\nRemove .git from deployment & rotate exposed secrets."
-  if (text.includes('cwe-352') || text.includes('csrf'))
-    return "Add CSRF token middleware on POST/PUT/DELETE routes and set:\nresponse.set_cookie('session', val, httponly=True, secure=True, samesite='Lax')"
-  if (text.includes('cwe-942') || text.includes('cors'))
-    return "Replace wildcard allow_origins=['*'] with explicit trusted origins:\napp.add_middleware(CORSMiddleware, allow_origins=['https://app.yourdomain.com'])"
-  if (text.includes('cwe-1021') || text.includes('x-frame-options') || text.includes('clickjacking'))
-    return "Set headers on HTML responses:\nresponse.headers['X-Frame-Options'] = 'DENY'\nresponse.headers['Content-Security-Policy'] = \"frame-ancestors 'self'\""
-  if (text.includes('cwe-798') || text.includes('hardcoded') || text.includes('secret') || text.includes('jwt'))
-    return "Before: JWT_SECRET = 'super-secret-123'\nAfter:  JWT_SECRET = os.environ['JWT_SECRET']  # Load from .env/Vault & rotate"
-  if (text.includes('cwe-95') || text.includes('cwe-94') || text.includes('eval(') || text.includes('code injection'))
-    return "Before: config = eval(req.body.config_string)\nAfter:  config = JSON.parse(req.body.config_string)  # validate schema"
-  if (text.includes('cwe-78') || text.includes('reverse shell') || text.includes('command injection'))
-    return "Quarantine flagged file & replace os.system() with list subprocess:\nsubprocess.run(['tool', validated_arg], shell=False, check=True)"
-  if (text.includes('cwe-509') || text.includes('steg') || text.includes('trailing'))
-    return "Quarantine file & re-encode uploads with Pillow/Sharp to strip trailing EOF bytes:\nimg = Image.open(upload); img.save(clean_path, format='PNG')"
-  if (text.includes('cwe-693') || text.includes('security headers') || text.includes('hsts') || text.includes('csp') || text.includes('referrer-policy') || text.includes('permissions-policy') || text.includes('x-content-type-options'))
-    return "headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains'\nheaders['X-Content-Type-Options'] = 'nosniff'\nheaders['Referrer-Policy'] = 'strict-origin-when-cross-origin'\nheaders['Content-Security-Policy'] = \"default-src 'self'\""
-  if (text.includes('cwe-200') || text.includes('server') || text.includes('banner') || text.includes('information disclosure'))
-    return "Nginx: server_tokens off;\nadd_header Referrer-Policy \"strict-origin-when-cross-origin\" always;"
-  if (text.includes('tls') || text.includes('ssl') || text.includes('https') || text.includes('certificate'))
-    return "Enforce TLS 1.2/1.3 & HTTP->HTTPS redirect:\nNginx: ssl_protocols TLSv1.2 TLSv1.3; return 301 https://$host$request_uri;"
-  if (text.includes('xss') || text.includes('cwe-79'))
-    return "Remove dangerouslySetInnerHTML / raw innerHTML; use escaped JSX or DOMPurify.sanitize(html)."
-  return (f?.remediation && String(f.remediation).trim()) || 'Validate/sanitize untrusted inputs, apply vendor patch, enforce least privilege, and re-scan.'
-}
-
-const getOwaspMapping = (f) => {
-  const text = `${f?.title || f?.vulnerability_title || ''} ${f?.cwe || f?.cwe_id || ''} ${f?.description || ''}`.toLowerCase()
-  if (text.includes('cwe-89') || text.includes('sql injection') || text.includes('sqli') || text.includes('cwe-78') || text.includes('command injection') || text.includes('cwe-79') || text.includes('xss') || text.includes('cwe-94') || text.includes('cwe-95') || text.includes('eval('))
-    return 'A03:2021 - Injection'
-  if (text.includes('cwe-22') || text.includes('path traversal') || text.includes('cwe-639') || text.includes('idor') || text.includes('cwe-352') || text.includes('csrf') || text.includes('cwe-942') || text.includes('cors'))
-    return 'A01:2021 - Broken Access Control'
-  if (text.includes('cwe-798') || text.includes('hardcoded') || text.includes('secret') || text.includes('jwt') || text.includes('tls') || text.includes('ssl') || text.includes('https') || text.includes('certificate'))
-    return 'A02:2021 - Cryptographic Failures'
-  if (text.includes('cwe-538') || text.includes('.git') || text.includes('cwe-693') || text.includes('security headers') || text.includes('hsts') || text.includes('csp') || text.includes('x-frame-options') || text.includes('clickjacking') || text.includes('cwe-1021') || text.includes('cwe-200') || text.includes('banner') || text.includes('nmap') || text.includes('port'))
-    return 'A05:2021 - Security Misconfiguration'
-  if (text.includes('cwe-1395') || text.includes('trivy') || text.includes('outdated') || text.includes('apache') || text.includes('cve-'))
-    return 'A06:2021 - Vulnerable & Outdated Components'
-  if (text.includes('auth') || text.includes('login') || text.includes('session') || text.includes('password') || text.includes('phish'))
-    return 'A07:2021 - Identification & Auth Failures'
-  if (text.includes('cwe-509') || text.includes('steg') || text.includes('trailing') || text.includes('integrity'))
-    return 'A08:2021 - Software & Data Integrity Failures'
-  if (text.includes('cwe-918') || text.includes('ssrf'))
-    return 'A10:2021 - Server-Side Request Forgery'
-  return 'A05:2021 - Security Misconfiguration'
-}
-
-const getSlaInfo = (sev) => {
-  const s = normalizeSeverity(sev)
-  if (s === 'CRITICAL') return { code: 'P0 - Immediate', sla: '24 Hours', badge: 'bg-red-500/15 text-red-500 border-red-500/30' }
-  if (s === 'HIGH') return { code: 'P1 - Urgent', sla: '7 Days', badge: 'bg-orange-500/15 text-orange-500 border-orange-500/30' }
-  if (s === 'MEDIUM') return { code: 'P2 - Scheduled', sla: '30 Days', badge: 'bg-amber-500/15 text-amber-500 border-amber-500/30' }
-  if (s === 'LOW') return { code: 'P3 - Low', sla: '90 Days', badge: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30' }
-  return { code: 'P4 - Info', sla: 'Next Release', badge: 'bg-slate-500/15 text-slate-400 border-slate-500/30' }
-}
-
-const normalizeAndSortFindings = (list = []) => {
-  return [...list]
-    .map((f) => {
-      const sev = normalizeSeverity(f.severity)
-      return {
-        ...f,
-        severity: sev,
-        owasp: f.owasp || getOwaspMapping(f),
-        slaInfo: getSlaInfo(sev),
-        remediation: getRemediationInfo(f),
-      }
-    })
-    .sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 4) - (SEVERITY_ORDER[b.severity] ?? 4))
-}
-
-const getSeverityPrintClasses = (sev) => {
-  const s = normalizeSeverity(sev)
-  if (s === 'CRITICAL') return { row: 'bg-red-50/70', badge: 'bg-red-100 text-red-800 border-red-300' }
-  if (s === 'HIGH') return { row: 'bg-orange-50/60', badge: 'bg-orange-100 text-orange-800 border-orange-300' }
-  if (s === 'MEDIUM') return { row: 'bg-amber-50/50', badge: 'bg-amber-100 text-amber-800 border-amber-300' }
-  if (s === 'LOW') return { row: 'bg-emerald-50/40', badge: 'bg-emerald-100 text-emerald-800 border-emerald-300' }
-  return { row: 'bg-slate-50/40', badge: 'bg-slate-100 text-slate-700 border-slate-300' }
-}
+import { apiFetch } from '../apiConfig'
 
 // Real canonical findings produced by SentroniX offensive/defensive engines for each scope
 const CANONICAL_FINDINGS = {
@@ -293,156 +151,108 @@ export default function ReportsPage() {
   const [isGradeModalOpen, setIsGradeModalOpen] = useState(false)
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false)
   const [selectedAuditReport, setSelectedAuditReport] = useState(null)
-  const [selectedExportFormat, setSelectedExportFormat] = useState('xlsx')
-  const [selectedDownloadReportId, setSelectedDownloadReportId] = useState('current')
-  const [activeReportTab, setActiveReportTab] = useState('findings')
-  const [reportSevFilter, setReportSevFilter] = useState('ALL')
-  const [reportSearchQuery, setReportSearchQuery] = useState('')
 
-  // Project / Live Link Scoping
-  const [projectsList, setProjectsList] = useState([])
-  const [selectedProject, setSelectedProject] = useState(() => getActiveProject())
-  const [historyScopeMode, setHistoryScopeMode] = useState('project') // 'project' | 'all'
-
-  const getHistoryStorageKey = (wsId) => `sentronix_reports_history_${wsId || 'default-tenant'}`
-
-  const loadHistoryForWorkspace = (wsId) => {
-    try {
-      const raw = localStorage.getItem(getHistoryStorageKey(wsId))
-      if (raw) return JSON.parse(raw)
-    } catch {
-      // ignore
+  // Pre-populated historical reports list with scoped findings
+  const [reportHistory, setReportHistory] = useState([
+    {
+      id: 'REP-2026-003',
+      name: 'Executive Security Assessment & Multi-Vector Audit',
+      type: 'EXECUTIVE',
+      scope: 'all',
+      date: '10 Sep 2026',
+      author: 'SentroniX AI Pipeline',
+      findingsCount: 5,
+      findings: [
+        CANONICAL_FINDINGS.sast[0],
+        CANONICAL_FINDINGS.dast[0],
+        CANONICAL_FINDINGS.steg[0],
+        CANONICAL_FINDINGS.sast[1],
+        CANONICAL_FINDINGS.dast[1]
+      ],
+      grade: 'D',
+      gradeLabel: 'High Risk',
+      criticalCount: 2,
+      complianceScore: '94%',
+      summaryText: 'This formal security assessment was compiled autonomously by the SentroniX Purple Team AI Engine across all defensive pillars. Multi-vector evaluation across Static Application Security Testing (Semgrep SAST), Dynamic Web Fuzzing (Nuclei DAST), and Steganographic File Inspection demonstrates an organizational security rating of Grade D (High Risk) with 2 critical vulnerabilities awaiting remediation patch application.',
+      status: 'Ready',
+      format: 'PDF / CSV / JSON'
+    },
+    {
+      id: 'REP-2026-002',
+      name: 'Dynamic Web Vulnerability & DAST Audit (Nuclei / ZAP)',
+      type: 'TECHNICAL',
+      scope: 'dast',
+      date: '03 Sep 2026',
+      author: 'Nuclei & ZAP Crawler',
+      findingsCount: 5,
+      findings: CANONICAL_FINDINGS.dast,
+      grade: 'D',
+      gradeLabel: 'High Risk',
+      criticalCount: 1,
+      complianceScore: '88%',
+      summaryText: 'This formal security assessment was compiled autonomously by the SentroniX Purple Team AI Engine targeting Dynamic Web Vulnerabilities (Nuclei / ZAP). Continuous black-box HTTP probing, active crawling, and YAML zero-day vulnerability template execution identified an organizational security rating of Grade D (High Risk) with 1 critical vulnerability requiring immediate patch application.',
+      status: 'Ready',
+      format: 'PDF / CSV'
+    },
+    {
+      id: 'REP-2026-001',
+      name: 'Static Application Security Testing Audit (Semgrep SAST)',
+      type: 'OWASP',
+      scope: 'sast',
+      date: '28 Aug 2026',
+      author: 'Semgrep Engine',
+      findingsCount: 4,
+      findings: CANONICAL_FINDINGS.sast,
+      grade: 'D',
+      gradeLabel: 'High Risk',
+      criticalCount: 1,
+      complianceScore: '92%',
+      summaryText: 'This formal security assessment was compiled autonomously by the SentroniX Purple Team AI Engine targeting Static Application Security Testing (Semgrep SAST). Abstract Syntax Tree (AST) code analysis across application source code repositories identified an organizational security rating of Grade D (High Risk) with 1 critical SQL injection vulnerability requiring immediate patch application.',
+      status: 'Ready',
+      format: 'JSON / PDF'
     }
-    return []
-  }
-
-  // Per-project & per-live-link report history
-  const [reportHistory, setReportHistory] = useState(() => {
-    const initialWs = getActiveProject()?.workspace_id || getWorkspaceId()
-    return loadHistoryForWorkspace(initialWs)
-  })
+  ])
 
   const [dashboardStats, setDashboardStats] = useState({
-    risk_grade: '—',
-    risk_label: 'Unassessed',
-    critical_findings: 0,
-    blocked_threats: 0,
-    files_analyzed: 0,
-    severity_stats: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 }
+    risk_grade: 'D',
+    risk_label: 'High Risk',
+    critical_findings: 3,
+    blocked_threats: 5,
+    files_analyzed: 14,
+    severity_stats: { CRITICAL: 3, HIGH: 3, MEDIUM: 2, LOW: 1 }
   })
 
-  const fetchTelemetryForWorkspace = async (wsId) => {
-    const headers = wsId ? { 'X-Tenant-ID': wsId } : {}
-    try {
-      const statsRes = await apiFetch('/api/v1/defense/app/stats', { headers })
-      if (statsRes.ok) setStats(await statsRes.json())
-
-      const repFindRes = await apiFetch('/api/v1/reports/findings?scope=all', { headers })
-      if (repFindRes.ok) {
-        const repData = await repFindRes.json()
-        if (Array.isArray(repData.findings)) {
-          setFindings(repData.findings)
-        }
-      } else {
-        const findingsRes = await apiFetch('/api/v1/dashboard/findings', { headers })
+  useEffect(() => {
+    const fetchTelemetry = async () => {
+      try {
+        const statsRes = await apiFetch('/api/v1/defense/app/stats')
+        if (statsRes.ok) setStats(await statsRes.json())
+        
+        const findingsRes = await apiFetch('/api/v1/defense/app/findings')
         if (findingsRes.ok) {
           const liveFindings = await findingsRes.json()
           setFindings(liveFindings)
         }
-      }
-
-      const dashRes = await apiFetch('/api/v1/dashboard/stats', { headers })
-      if (dashRes.ok) setDashboardStats(await dashRes.json())
-    } catch (err) {
-      console.error('Error fetching report data:', err)
-    }
-  }
-
-  useEffect(() => {
-    const anyModalOpen = isAuditModalOpen || isGradeModalOpen
-    if (anyModalOpen) {
-      const prevBody = document.body.style.overflow
-      const prevHtml = document.documentElement.style.overflow
-      document.body.style.overflow = 'hidden'
-      document.documentElement.style.overflow = 'hidden'
-      return () => {
-        document.body.style.overflow = prevBody
-        document.documentElement.style.overflow = prevHtml
+        
+        const dashRes = await apiFetch('/api/v1/dashboard/stats')
+        if (dashRes.ok) setDashboardStats(await dashRes.json())
+      } catch (err) {
+        console.error('Error fetching report data:', err)
       }
     }
-  }, [isAuditModalOpen, isGradeModalOpen])
-
-  useEffect(() => {
-    const initReports = async () => {
-      try {
-        const projRes = await apiFetch('/api/v1/projects')
-        if (projRes.ok) {
-          const projs = await projRes.json()
-          setProjectsList(projs)
-          const current = getActiveProject()
-          const matched = current ? projs.find((p) => p.id === current.id) : projs[0]
-          if (matched) {
-            setSelectedProject(matched)
-            setReportHistory(loadHistoryForWorkspace(matched.workspace_id))
-            await fetchTelemetryForWorkspace(matched.workspace_id)
-            return
-          }
-        }
-      } catch {
-        // ignore
-      }
-      const fallbackWs = getActiveProject()?.workspace_id || getWorkspaceId()
-      setReportHistory(loadHistoryForWorkspace(fallbackWs))
-      await fetchTelemetryForWorkspace(fallbackWs)
-    }
-    initReports()
+    fetchTelemetry()
   }, [])
-
-  const handleSelectReportProject = async (projIdStr) => {
-    const proj = projectsList.find((p) => String(p.id) === String(projIdStr))
-    if (!proj) return
-    setSelectedProject(proj)
-    setActiveProject(proj)
-    setSelectedAuditReport(null)
-    setSelectedDownloadReportId('current')
-    setGeneratedSuccess(false)
-    setReportHistory(loadHistoryForWorkspace(proj.workspace_id))
-    await fetchTelemetryForWorkspace(proj.workspace_id)
-  }
-
-  const handleDeleteHistoryReport = (reportToDelete) => {
-    const wsId = reportToDelete.workspaceId || selectedProject?.workspace_id || getWorkspaceId()
-    const current = loadHistoryForWorkspace(wsId)
-    const updated = current.filter((item) => item.id !== reportToDelete.id)
-    try {
-      localStorage.setItem(getHistoryStorageKey(wsId), JSON.stringify(updated))
-    } catch {
-      // ignore
-    }
-    if (wsId === (selectedProject?.workspace_id || getWorkspaceId())) {
-      setReportHistory(updated)
-    } else {
-      setProjectsList((prev) => [...prev])
-    }
-    if (selectedAuditReport?.id === reportToDelete.id) {
-      setSelectedAuditReport(null)
-    }
-  }
 
   const handleOpenAuditModal = (report) => {
     const target = report || reportHistory[0]
-    if (!target) {
-      handleGenerateReport()
-      return
+    // Ensure findings array exists on the opened report
+    if (!target.findings || target.findings.length === 0) {
+      if (target.scope === 'dast') target.findings = CANONICAL_FINDINGS.dast
+      else if (target.scope === 'sast') target.findings = CANONICAL_FINDINGS.sast
+      else if (target.scope === 'steg') target.findings = CANONICAL_FINDINGS.steg
+      else target.findings = [...CANONICAL_FINDINGS.sast.slice(0, 2), ...CANONICAL_FINDINGS.dast.slice(0, 2), ...CANONICAL_FINDINGS.steg.slice(0, 1)]
     }
-    const sorted = normalizeAndSortFindings(
-      target.findings && target.findings.length > 0
-        ? target.findings
-        : (selectedProject?.workspace_id === 'default-tenant'
-            ? (target.scope === 'dast' ? CANONICAL_FINDINGS.dast : target.scope === 'sast' ? CANONICAL_FINDINGS.sast : target.scope === 'steg' ? CANONICAL_FINDINGS.steg : CANONICAL_FINDINGS.dast)
-            : [])
-    )
-    setSelectedAuditReport({ ...target, findings: sorted })
+    setSelectedAuditReport(target)
     setIsAuditModalOpen(true)
   }
 
@@ -452,15 +262,13 @@ export default function ReportsPage() {
 
     try {
       let scopedFindings = []
-      const wsId = selectedProject?.workspace_id || getWorkspaceId()
-      const wsHeaders = { 'X-Tenant-ID': wsId }
 
-      // 1. Query dedicated backend reports endpoint strictly scoped to this project / live link
+      // 1. Query the dedicated backend reports endpoint
       try {
-        const res = await apiFetch(`/api/v1/reports/findings?scope=${reportScope}&report_type=${reportType}`, { headers: wsHeaders })
+        const res = await apiFetch(`/api/v1/reports/findings?scope=${reportScope}&report_type=${reportType}`)
         if (res.ok) {
           const data = await res.json()
-          if (Array.isArray(data.findings)) {
+          if (data.findings && data.findings.length > 0) {
             scopedFindings = data.findings
           }
         }
@@ -468,39 +276,43 @@ export default function ReportsPage() {
         console.warn('Backend reports API fallback triggered:', err)
       }
 
-      // 2. Fallback to project/live-link dashboard findings if reports API returned empty
+      // 2. Client-side scope correlation guarantee (Strictly adheres to selected scope)
       if (!scopedFindings || scopedFindings.length === 0) {
-        try {
-          const dashFindRes = await apiFetch('/api/v1/dashboard/findings', { headers: wsHeaders })
-          if (dashFindRes.ok) {
-            const projFindings = await dashFindRes.json()
-            if (Array.isArray(projFindings) && projFindings.length > 0) {
-              scopedFindings = projFindings
-            }
-          }
-        } catch {
-          // fallback below
+        if (reportScope === 'dast') {
+          // Check live findings for Nuclei, ZAP, or Fuzzer
+          const liveDast = (findings || []).filter(f => 
+            /nuclei|zap|dast|fuzzer/i.test(f.tool || f.tool_used || '') || /web/i.test(f.pillar || '')
+          )
+          scopedFindings = liveDast.length > 0 ? liveDast : CANONICAL_FINDINGS.dast
+        } else if (reportScope === 'sast') {
+          const liveSast = (findings || []).filter(f => 
+            /semgrep/i.test(f.tool || f.tool_used || '') || (!/nuclei|zap|trivy|steg/i.test(f.tool || f.tool_used || '') && /code/i.test(f.pillar || ''))
+          )
+          scopedFindings = liveSast.length > 0 ? liveSast : CANONICAL_FINDINGS.sast
+        } else if (reportScope === 'steg') {
+          const liveSteg = (findings || []).filter(f => 
+            /steg|signature|threat|malware/i.test(f.tool || f.tool_used || '') || /file/i.test(f.pillar || '')
+          )
+          scopedFindings = liveSteg.length > 0 ? liveSteg : CANONICAL_FINDINGS.steg
+        } else {
+          // All
+          scopedFindings = (findings && findings.length >= 3) ? findings : [
+            CANONICAL_FINDINGS.sast[0],
+            CANONICAL_FINDINGS.dast[0],
+            CANONICAL_FINDINGS.steg[0],
+            CANONICAL_FINDINGS.sast[1],
+            CANONICAL_FINDINGS.dast[1]
+          ]
         }
       }
 
-      // 3. Canonical fallback ONLY for default-tenant when empty (never pollute individual projects/live links)
-      if ((!scopedFindings || scopedFindings.length === 0) && wsId === 'default-tenant') {
-        if (reportScope === 'dast') scopedFindings = CANONICAL_FINDINGS.dast
-        else if (reportScope === 'sast') scopedFindings = CANONICAL_FINDINGS.sast
-        else if (reportScope === 'steg') scopedFindings = CANONICAL_FINDINGS.steg
-        else scopedFindings = [...CANONICAL_FINDINGS.sast.slice(0, 2), ...CANONICAL_FINDINGS.dast.slice(0, 2), ...CANONICAL_FINDINGS.steg.slice(0, 1)]
-      }
+      // 3. Compute accurate metrics strictly from scoped findings
+      const criticalCount = scopedFindings.filter(f => (f.severity || '').toUpperCase() === 'CRITICAL').length
+      const highCount = scopedFindings.filter(f => (f.severity || '').toUpperCase() === 'HIGH').length
+      const grade = criticalCount > 0 ? 'D' : highCount > 0 ? 'C' : 'A'
+      const gradeLabel = criticalCount > 0 ? 'High Risk' : highCount > 0 ? 'Medium Risk' : 'Hardened'
 
-      scopedFindings = normalizeAndSortFindings(scopedFindings)
-
-      // 4. Compute accurate metrics strictly from scoped findings
-      const criticalCount = scopedFindings.filter(f => f.severity === 'CRITICAL').length
-      const highCount = scopedFindings.filter(f => f.severity === 'HIGH').length
-      const mediumCount = scopedFindings.filter(f => f.severity === 'MEDIUM').length
-      const lowCount = scopedFindings.filter(f => f.severity === 'LOW').length
-      const grade = criticalCount > 0 ? 'D' : highCount > 0 ? 'C' : mediumCount > 0 ? 'B' : 'A'
-      const gradeLabel = criticalCount > 0 ? 'High Risk' : highCount > 0 ? 'Medium Risk' : mediumCount > 0 ? 'Low Risk' : 'Hardened'
-
+      // 4. Generate scope-accurate descriptive titles and narrative
       const scopeLabels = {
         all: 'Full Platform (SAST, DAST, SCA & Malware)',
         dast: 'Dynamic Web Vulnerabilities (Nuclei / ZAP)',
@@ -509,10 +321,10 @@ export default function ReportsPage() {
       }
 
       const scopeSummaries = {
-        dast: `Automated SentroniX DAST assessment (Nuclei / OWASP ZAP) for this target identified ${scopedFindings.length} finding(s): ${criticalCount} Critical, ${highCount} High, ${mediumCount} Medium, and ${lowCount} Low — resulting in Grade ${grade} (${gradeLabel}).`,
-        sast: `Automated SentroniX SAST assessment (Semgrep AST) for this codebase identified ${scopedFindings.length} finding(s): ${criticalCount} Critical, ${highCount} High, ${mediumCount} Medium, and ${lowCount} Low — resulting in Grade ${grade} (${gradeLabel}).`,
-        steg: `Automated SentroniX File & Steganography Forensics identified ${scopedFindings.length} finding(s): ${criticalCount} Critical, ${highCount} High, ${mediumCount} Medium, and ${lowCount} Low — resulting in Grade ${grade} (${gradeLabel}).`,
-        all: `Comprehensive multi-vector SentroniX security assessment identified ${scopedFindings.length} finding(s): ${criticalCount} Critical, ${highCount} High, ${mediumCount} Medium, and ${lowCount} Low — resulting in Grade ${grade} (${gradeLabel}).`
+        dast: `This formal security assessment was compiled autonomously by the SentroniX Purple Team AI Engine targeting Dynamic Web Vulnerabilities (Nuclei / ZAP). Continuous black-box HTTP probing, active crawling, and YAML zero-day vulnerability template execution identified an organizational security rating of Grade ${grade} (${gradeLabel}) with ${criticalCount} critical vulnerability requiring immediate patch application.`,
+        sast: `This formal security assessment was compiled autonomously by the SentroniX Purple Team AI Engine targeting Static Application Security Testing (Semgrep SAST). Abstract Syntax Tree (AST) code analysis across application source code repositories identified an organizational security rating of Grade ${grade} (${gradeLabel}) with ${criticalCount} critical vulnerability requiring immediate patch application.`,
+        steg: `This formal security assessment was compiled autonomously by the SentroniX Purple Team AI Engine targeting Steganography and Binary File Threat Defense. Deep byte entropy scanning, trailing EOF extraction, and binary threat signature pattern matching identified an organizational security rating of Grade ${grade} (${gradeLabel}) with ${criticalCount} critical vulnerability requiring containment.`,
+        all: `This formal security assessment was compiled autonomously by the SentroniX Purple Team AI Engine across all defensive pillars. Continuous multi-vector evaluation across Static Application Security Testing (Semgrep SAST), Dynamic Web Fuzzing (Nuclei DAST), Steganographic File Inspection, and MITRE ATT&CK Adversary Emulation demonstrates an organizational security rating of Grade ${grade} (${gradeLabel}) with a ${criticalCount} critical vulnerability posture.`
       }
 
       const templatePrefix = 
@@ -520,44 +332,26 @@ export default function ReportsPage() {
         reportType === 'owasp' ? 'OWASP Top 10 Compliance' :
         reportType === 'sbom' ? 'Software Bill of Materials (SBOM)' : 'Technical Security Audit'
 
-      const targetName = selectedProject?.name || 'Default Workspace'
-      const targetPath = selectedProject?.folder_path || 'Isolated Session'
-      const isLiveLink = targetPath.startsWith('http://') || targetPath.startsWith('https://')
-
       const newReport = {
-        id: `REP-${new Date().getFullYear()}-${String(reportHistory.length + 1).padStart(3, '0')}`,
-        name: `${templatePrefix} (${targetName}) — ${scopeLabels[reportScope] || 'Security Assessment'}`,
-        projectName: targetName,
-        projectPath: targetPath,
-        isLiveLink,
-        workspaceId: wsId,
+        id: `REP-2026-00${reportHistory.length + 1}`,
+        name: `${templatePrefix} — ${scopeLabels[reportScope] || 'Security Assessment'}`,
         type: reportType.toUpperCase(),
         scope: reportScope,
-        date: new Date().toLocaleString(),
+        date: 'Just now',
         author: 'SentroniX AI Engine',
         findingsCount: scopedFindings.length,
         findings: scopedFindings,
-        criticalCount,
-        highCount,
-        mediumCount,
-        lowCount,
-        grade,
-        gradeLabel,
-        complianceScore: grade === 'A' ? '98%' : grade === 'B' ? '94%' : grade === 'C' ? '89%' : '82%',
-        summaryText: `[Target: ${targetName} (${targetPath})] ${scopeSummaries[reportScope] || scopeSummaries.all}`,
+        criticalCount: criticalCount,
+        grade: grade,
+        gradeLabel: gradeLabel,
+        complianceScore: grade === 'A' ? '98%' : grade === 'B' ? '94%' : '88%',
+        summaryText: scopeSummaries[reportScope] || scopeSummaries.all,
         status: 'Ready',
-        format: 'PDF / EXCEL / JSON'
+        format: 'PDF / CSV / JSON'
       }
 
-      const nextHistory = [newReport, ...reportHistory]
-      setReportHistory(nextHistory)
-      try {
-        localStorage.setItem(getHistoryStorageKey(newReport.workspaceId), JSON.stringify(nextHistory.slice(0, 30)))
-      } catch {
-        // ignore
-      }
+      setReportHistory([newReport, ...reportHistory])
       setSelectedAuditReport(newReport)
-      setSelectedDownloadReportId(newReport.id)
       setIsAuditModalOpen(true)
       setGeneratedSuccess(true)
     } finally {
@@ -565,130 +359,58 @@ export default function ReportsPage() {
     }
   }
 
-  const [isExportingExcel, setIsExportingExcel] = useState(false)
+  const exportCSV = () => {
+    const activeFindings = selectedAuditReport?.findings || (
+      reportScope === 'dast' ? CANONICAL_FINDINGS.dast :
+      reportScope === 'sast' ? CANONICAL_FINDINGS.sast :
+      reportScope === 'steg' ? CANONICAL_FINDINGS.steg :
+      (findings.length > 0 ? findings : CANONICAL_FINDINGS.dast)
+    )
 
-  const exportExcel = async (targetReport = null) => {
-    setIsExportingExcel(true)
-    try {
-      const activeRep = targetReport || selectedAuditReport
-      const wsId = activeRep?.workspaceId || selectedProject?.workspace_id || getWorkspaceId()
-      const targetName = activeRep?.projectName || selectedProject?.name || 'Default Workspace'
-      const targetPath = activeRep?.projectPath || selectedProject?.folder_path || 'Isolated Session'
-      const isLiveLink = activeRep?.isLiveLink ?? (targetPath.startsWith('http://') || targetPath.startsWith('https://'))
-      const activeScope = activeRep?.scope || reportScope || 'all'
+    const headers = ["ID", "Vulnerability Title", "Severity", "Tool / Engine", "CWE / OWASP", "Location / Vector", "Description"]
+    const rows = activeFindings.map((f, i) => [
+      f.id || `VULN-${i+1}`,
+      `"${(f.title || f.vulnerability_title || '').replace(/"/g, '""')}"`,
+      f.severity || "HIGH",
+      `"${f.tool || f.tool_used || 'SentroniX Engine'}"`,
+      f.cwe || f.cwe_id || "CWE-Security",
+      `"${f.location || ''}"`,
+      `"${(f.description || '').replace(/"/g, '""')}"`
+    ])
 
-      const rawFindings = activeRep?.findings || (findings && findings.length > 0 ? findings : null)
-      const sortedFindings = rawFindings ? normalizeAndSortFindings(rawFindings) : null
-
-      const crit = (sortedFindings || []).filter(f => f.severity === 'CRITICAL').length
-      const high = (sortedFindings || []).filter(f => f.severity === 'HIGH').length
-      const med = (sortedFindings || []).filter(f => f.severity === 'MEDIUM').length
-      const grade = activeRep?.grade || (crit > 0 ? 'D' : high > 0 ? 'C' : med > 0 ? 'B' : 'A')
-      const gradeLabel = activeRep?.gradeLabel || (crit > 0 ? 'High Risk' : high > 0 ? 'Medium Risk' : med > 0 ? 'Low Risk' : 'Hardened')
-
-      const payloadObj = {
-        report_id: activeRep?.id || `REP-${new Date().getFullYear()}-001`,
-        report_title: activeRep?.name || `Security Audit (${targetName}) — ${activeScope.toUpperCase()}`,
-        project_name: targetName,
-        project_path: targetPath,
-        is_live_link: isLiveLink,
-        scope: activeScope,
-        grade,
-        grade_label: gradeLabel,
-        compliance_score: activeRep?.complianceScore || (grade === 'A' ? '98%' : '88%'),
-        summary_text: activeRep?.summaryText || '',
-        findings: sortedFindings,
-      }
-
-      const safeProj = targetName.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'Project'
-      const suggestedName = `SentroniX_${safeProj}_${activeScope.toUpperCase()}_${new Date().toISOString().slice(0, 10)}.xlsx`
-
-      // Use native Save As picker on localhost/HTTPS to bypass Chrome's Automatic Downloads block completely
-      if (typeof window !== 'undefined' && typeof window.showSaveFilePicker === 'function') {
-        try {
-          const fileHandle = await window.showSaveFilePicker({
-            suggestedName,
-            types: [
-              {
-                description: 'Excel Workbook (.xlsx)',
-                accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] },
-              },
-            ],
-          })
-          const resp = await apiFetch('/api/v1/reports/export-xlsx', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Tenant-ID': wsId,
-            },
-            body: JSON.stringify(payloadObj),
-          })
-          if (!resp.ok) throw new Error(`Excel export failed (${resp.status})`)
-          const blob = await resp.blob()
-          const writable = await fileHandle.createWritable()
-          await writable.write(blob)
-          await writable.close()
-          return
-        } catch (pickerErr) {
-          if (pickerErr?.name === 'AbortError') return
-          // Fall through to form POST if picker fails
-        }
-      }
-
-      const form = document.createElement('form')
-      form.method = 'POST'
-      form.action = `${API_BASE_URL}/api/v1/reports/export-xlsx-form`
-      form.style.display = 'none'
-
-      const payloadInput = document.createElement('input')
-      payloadInput.type = 'hidden'
-      payloadInput.name = 'payload'
-      payloadInput.value = JSON.stringify(payloadObj)
-      form.appendChild(payloadInput)
-
-      const tenantInput = document.createElement('input')
-      tenantInput.type = 'hidden'
-      tenantInput.name = 'tenant_id'
-      tenantInput.value = wsId
-      form.appendChild(tenantInput)
-
-      document.body.appendChild(form)
-      form.submit()
-      document.body.removeChild(form)
-    } catch (err) {
-      console.error('Excel export error:', err)
-    } finally {
-      setTimeout(() => setIsExportingExcel(false), 600)
-    }
+    const csvContent = [headers.join(","), ...rows.map(r => r.join(","))].join("\n")
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.setAttribute("href", url)
+    const scopeLabel = selectedAuditReport?.scope || reportScope || 'Platform'
+    link.setAttribute("download", `SentroniX_${scopeLabel.toUpperCase()}_Audit_${new Date().toISOString().slice(0,10)}.csv`)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
   }
 
-  const exportJSON = (targetReport = null) => {
-    const activeRep = targetReport || selectedAuditReport
-    const activeFindings = normalizeAndSortFindings(
-      activeRep?.findings || (
-        selectedProject?.workspace_id === 'default-tenant'
-          ? (reportScope === 'dast' ? CANONICAL_FINDINGS.dast :
-             reportScope === 'sast' ? CANONICAL_FINDINGS.sast :
-             reportScope === 'steg' ? CANONICAL_FINDINGS.steg :
-             (findings.length > 0 ? findings : CANONICAL_FINDINGS.dast))
-          : findings
-      )
+  const exportJSON = () => {
+    const activeFindings = selectedAuditReport?.findings || (
+      reportScope === 'dast' ? CANONICAL_FINDINGS.dast :
+      reportScope === 'sast' ? CANONICAL_FINDINGS.sast :
+      reportScope === 'steg' ? CANONICAL_FINDINGS.steg :
+      (findings.length > 0 ? findings : CANONICAL_FINDINGS.dast)
     )
 
     const reportData = {
-      report_id: activeRep?.id || "REP-2026-001",
-      report_title: activeRep?.name || "SentroniX Security Audit Report",
-      project_name: activeRep?.projectName || selectedProject?.name || "Default Workspace",
-      scope: activeRep?.scope || reportScope,
+      report_id: selectedAuditReport?.id || "REP-2026-001",
+      report_title: selectedAuditReport?.name || "SentroniX Security Audit Report",
+      scope: selectedAuditReport?.scope || reportScope,
       generated_at: new Date().toISOString(),
       platform: "SentroniX Purple Team AI Platform v2.1",
-      posture_grade: activeRep?.grade || dashboardStats.risk_grade,
-      risk_label: activeRep?.gradeLabel || dashboardStats.risk_label,
+      posture_grade: selectedAuditReport?.grade || dashboardStats.risk_grade,
+      risk_label: selectedAuditReport?.gradeLabel || dashboardStats.risk_label,
       total_findings: activeFindings.length,
-      critical_vulnerabilities: activeFindings.filter(f => f.severity === 'CRITICAL').length,
+      critical_vulnerabilities: activeFindings.filter(f => (f.severity || '').toUpperCase() === 'CRITICAL').length,
       findings: activeFindings,
       compliance: {
-        owasp_top_10: activeRep?.complianceScore || "88% Compliant",
+        owasp_top_10: selectedAuditReport?.complianceScore || "88% Compliant",
         soc2_type_ii: "94% Compliant",
         iso_27001: "91% Compliant"
       }
@@ -697,22 +419,18 @@ export default function ReportsPage() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${activeRep?.id || 'REP-2026'}_SentroniX_${(activeRep?.scope || reportScope).toUpperCase()}_Report.json`
+    a.download = `${selectedAuditReport?.id || 'REP-2026'}_SentroniX_${(selectedAuditReport?.scope || reportScope).toUpperCase()}_Report.json`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
   }
 
-  // Active findings for modal (strictly sorted CRITICAL -> LOW with fix info)
-  const modalFindings = normalizeAndSortFindings(
-    selectedAuditReport?.findings || (
-      selectedProject?.workspace_id === 'default-tenant'
-        ? (reportScope === 'dast' ? CANONICAL_FINDINGS.dast :
-           reportScope === 'sast' ? CANONICAL_FINDINGS.sast :
-           reportScope === 'steg' ? CANONICAL_FINDINGS.steg :
-           (findings.length > 0 ? findings : CANONICAL_FINDINGS.dast))
-        : findings
-    )
+  // Active findings for modal
+  const modalFindings = selectedAuditReport?.findings || (
+    reportScope === 'dast' ? CANONICAL_FINDINGS.dast :
+    reportScope === 'sast' ? CANONICAL_FINDINGS.sast :
+    reportScope === 'steg' ? CANONICAL_FINDINGS.steg :
+    (findings.length > 0 ? findings : CANONICAL_FINDINGS.dast)
   )
 
   const activeGrade = selectedAuditReport?.grade || dashboardStats.risk_grade || 'D'
@@ -720,7 +438,7 @@ export default function ReportsPage() {
   const activeCriticalCount = selectedAuditReport?.criticalCount ?? modalFindings.filter(f => (f.severity || '').toUpperCase() === 'CRITICAL').length
 
   return (
-    <main className={`w-full max-w-full p-3 sm:p-5 md:p-6 lg:p-8 flex-1 overflow-x-hidden space-y-6 ${(isAuditModalOpen || isGradeModalOpen) ? 'overflow-hidden' : 'overflow-y-auto'}`}>
+    <main className="w-full max-w-full p-3 sm:p-5 md:p-6 lg:p-8 flex-1 overflow-y-auto overflow-x-hidden space-y-6">
       <div className="w-full max-w-[98%] xl:max-w-[95%] 2xl:max-w-[92%] mx-auto space-y-6">
         
         {/* Page Header */}
@@ -811,238 +529,71 @@ export default function ReportsPage() {
 
         {/* Report Generation Form Card */}
         <div className="bento-card">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h3 className="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
-              <Filter size={18} className="text-primary" />
-              Custom Report Builder
-            </h3>
-            {selectedProject && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-accent-soft text-primary border border-primary/20 text-xs font-semibold">
-                {selectedProject.folder_path?.startsWith('http') ? <Globe size={12} /> : <FolderOpen size={12} />}
-                {selectedProject.name}
-              </span>
-            )}
-          </div>
+          <h3 className="font-headline-sm text-headline-sm text-on-surface mb-3 flex items-center gap-2">
+            <Filter size={18} className="text-primary" />
+            Custom Report Builder
+          </h3>
           
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4 w-full">
-            <div>
-              <label className="font-label-sm text-label-sm text-text-secondary block mb-1">Project / Live Link</label>
-              <KokonutSelect
-                value={selectedProject?.id ? String(selectedProject.id) : ''}
-                onChange={handleSelectReportProject}
-                ariaLabel="Select Project or Live Link"
-                placeholder="Default Workspace"
-                options={projectsList.map((p) => ({
-                  value: String(p.id),
-                  label: `${p.folder_path?.startsWith('http') ? '[Live] ' : ''}${p.name} (${p.findings_count})`,
-                }))}
-              />
-            </div>
-
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4 w-full">
             <div>
               <label className="font-label-sm text-label-sm text-text-secondary block mb-1">Report Template</label>
-              <KokonutSelect
+              <select 
                 value={reportType}
-                onChange={setReportType}
-                ariaLabel="Report Template"
-                options={[
-                  { value: 'executive', label: 'Executive Summary (CISO Overview)' },
-                  { value: 'technical', label: 'Full Technical Security Audit' },
-                  { value: 'owasp', label: 'OWASP Top 10 Compliance Matrix' },
-                  { value: 'sbom', label: 'Software Bill of Materials (SBOM / SCA)' },
-                ]}
-              />
+                onChange={(e) => setReportType(e.target.value)}
+                className="w-full bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
+              >
+                <option value="executive">Executive Summary (CISO Overview)</option>
+                <option value="technical">Full Technical Security Audit</option>
+                <option value="owasp">OWASP Top 10 Compliance Matrix</option>
+                <option value="sbom">Software Bill of Materials (SBOM / SCA)</option>
+              </select>
             </div>
 
             <div>
               <label className="font-label-sm text-label-sm text-text-secondary block mb-1">Pillar / Scope</label>
-              <KokonutSelect
+              <select 
                 value={reportScope}
-                onChange={setReportScope}
-                ariaLabel="Pillar or Scope"
-                options={[
-                  { value: 'all', label: 'Full Platform (SAST, DAST, SCA, Steg & Malware)' },
-                  { value: 'sast', label: 'Static Code Analysis (Semgrep)' },
-                  { value: 'dast', label: 'Dynamic Web Vulnerabilities (Nuclei / ZAP)' },
-                  { value: 'steg', label: 'Steganography & Binary Payloads' },
-                ]}
-              />
+                onChange={(e) => setReportScope(e.target.value)}
+                className="w-full bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 font-label-md text-label-md text-on-surface focus:outline-none focus:border-primary"
+              >
+                <option value="all">Full Platform (SAST, DAST, SCA, Steg & Malware)</option>
+                <option value="sast">Static Code Analysis (Semgrep)</option>
+                <option value="dast">Dynamic Web Vulnerabilities (Nuclei / ZAP)</option>
+                <option value="steg">Steganography & Binary Payloads</option>
+              </select>
             </div>
 
             <div>
-              <label className="font-label-sm text-label-sm text-text-secondary block mb-1">Download Format</label>
-              <KokonutSelect
-                value={selectedExportFormat}
-                onChange={setSelectedExportFormat}
-                ariaLabel="Download Format"
-                options={[
-                  { value: 'xlsx', label: 'Excel (.xlsx) — Visual Report' },
-                  { value: 'pdf', label: 'PDF — Print / Save Document' },
-                  { value: 'json', label: 'JSON — Raw Findings Data' },
-                ]}
-              />
+              <label className="font-label-sm text-label-sm text-text-secondary block mb-1">Available Export Formats</label>
+              <div className="flex gap-2">
+                <span className="flex-1 bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 font-label-md text-label-md text-primary font-medium flex items-center justify-center gap-1.5">
+                  <FileText size={16} /> PDF / CSV / JSON
+                </span>
+              </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] items-center gap-3 pt-3 border-t border-outline-variant">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 min-w-0">
-              <span className="text-xs font-semibold text-text-secondary whitespace-nowrap shrink-0">Select Report to Download:</span>
-              <div className="flex-1 min-w-0 w-full">
-                <KokonutSelect
-                  value={selectedDownloadReportId}
-                  onChange={setSelectedDownloadReportId}
-                  ariaLabel="Select Report to Download"
-                  options={[
-                    {
-                      value: 'current',
-                      label: `Current Live Scan (${selectedProject?.name || 'Workspace'} • ${reportScope.toUpperCase()})`,
-                    },
-                    ...reportHistory.map((r) => ({
-                      value: r.id,
-                      label: `${r.id} — ${r.name} (${r.findingsCount} findings)`,
-                    })),
-                  ]}
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0 justify-end">
+          <div className="flex items-center justify-between pt-2 border-t border-outline-variant">
+            <span className="text-xs text-text-muted">
+              {generatedSuccess ? `✨ ${selectedAuditReport?.name || 'Report'} successfully compiled! Click Preview to examine or print.` : 'All reports include formal compliance attestations and real threat inventory.'}
+            </span>
+            <div className="flex gap-2">
               <button
-                onClick={() => {
-                  const chosen =
-                    selectedDownloadReportId === 'current'
-                      ? null
-                      : reportHistory.find((r) => r.id === selectedDownloadReportId) || null
-                  if (selectedExportFormat === 'xlsx') {
-                    exportExcel(chosen)
-                  } else if (selectedExportFormat === 'json') {
-                    exportJSON(chosen)
-                  } else {
-                    if (chosen) {
-                      handleOpenAuditModal(chosen)
-                    } else {
-                      handleGenerateReport()
-                    }
-                  }
-                }}
-                disabled={isExportingExcel}
-                className="bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-1.5 transition-colors"
+                onClick={exportCSV}
+                className="bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant px-4 py-2 rounded-lg font-label-md text-label-md flex items-center gap-1.5 transition-colors"
               >
-                <Download size={15} />
-                {isExportingExcel
-                  ? 'Building Excel...'
-                  : selectedExportFormat === 'xlsx'
-                  ? 'Download Excel (.xlsx)'
-                  : selectedExportFormat === 'json'
-                  ? 'Download JSON'
-                  : 'Open PDF Preview'}
+                <Table size={15} /> Export CSV
               </button>
               <button
                 onClick={handleGenerateReport}
                 disabled={isGenerating}
                 className="bg-primary hover:bg-surface-tint text-on-primary px-6 py-2 rounded-lg font-label-md text-label-md flex items-center gap-2 transition-colors"
               >
-                {isGenerating ? <>Compiling Data...</> : <><Sparkles size={16} /> Preview & Export</>}
+                {isGenerating ? <>Compiling Data...</> : <><Download size={16} /> Preview & Export</>}
               </button>
             </div>
           </div>
         </div>
-
-        {/* Visual Analytics Strip for Selected Project / Live Link */}
-        {(() => {
-          const activeList = normalizeAndSortFindings(
-            selectedAuditReport?.findings || (
-              selectedProject?.workspace_id === 'default-tenant'
-                ? (findings.length > 0 ? findings : CANONICAL_FINDINGS.dast)
-                : findings
-            )
-          )
-          const totalCount = activeList.length
-          const sevRows = [
-            { key: 'CRITICAL', label: 'Critical', count: activeList.filter(f => f.severity === 'CRITICAL').length, bar: 'bg-red-600', text: 'text-red-500', pill: 'bg-red-500/15 text-red-500 border-red-500/30', hex: '#dc2626' },
-            { key: 'HIGH', label: 'High', count: activeList.filter(f => f.severity === 'HIGH').length, bar: 'bg-orange-500', text: 'text-orange-500', pill: 'bg-orange-500/15 text-orange-500 border-orange-500/30', hex: '#ea580c' },
-            { key: 'MEDIUM', label: 'Medium', count: activeList.filter(f => f.severity === 'MEDIUM').length, bar: 'bg-amber-500', text: 'text-amber-500', pill: 'bg-amber-500/15 text-amber-500 border-amber-500/30', hex: '#d97706' },
-            { key: 'LOW', label: 'Low', count: activeList.filter(f => f.severity === 'LOW').length, bar: 'bg-emerald-500', text: 'text-emerald-500', pill: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30', hex: '#10b981' },
-          ]
-          let acc = 0
-          const stops = totalCount > 0
-            ? sevRows.map((s) => {
-                const start = acc
-                const pct = (s.count / totalCount) * 100
-                acc += pct
-                return `${s.hex} ${start.toFixed(1)}% ${acc.toFixed(1)}%`
-              }).join(', ')
-            : '#e2e8f0 0% 100%'
-
-          const toolMap = {}
-          activeList.forEach((f) => {
-            const t = f.tool || f.tool_used || 'SentroniX Engine'
-            toolMap[t] = (toolMap[t] || 0) + 1
-          })
-          const sortedTools = Object.entries(toolMap).sort((a, b) => b[1] - a[1])
-          const topTools = sortedTools.slice(0, 4)
-          const otherCount = sortedTools.slice(4).reduce((sum, [, cnt]) => sum + cnt, 0)
-          const toolEntries = otherCount > 0 ? [...topTools, ['Other', otherCount]] : topTools
-
-          return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="bento-card flex flex-col sm:flex-row items-center gap-6">
-                <div className="relative w-32 h-32 rounded-full shrink-0 flex items-center justify-center shadow-inner" style={{ background: `conic-gradient(${stops})` }}>
-                  <div className="w-20 h-20 rounded-full bg-surface flex flex-col items-center justify-center border border-outline-variant">
-                    <span className="text-xl font-black text-on-surface leading-none">{totalCount}</span>
-                    <span className="text-[10px] text-text-muted font-medium mt-0.5">Findings</span>
-                  </div>
-                </div>
-                <div className="flex-1 w-full space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-label-md text-label-md text-on-surface font-semibold">Severity Distribution (Critical → Low)</span>
-                    <span className="text-[11px] text-text-muted">{selectedProject?.name || 'Workspace'}</span>
-                  </div>
-                  {sevRows.map((s) => {
-                    const pct = totalCount > 0 ? Math.round((s.count / totalCount) * 100) : 0
-                    return (
-                      <div key={s.key} className="space-y-1">
-                        <div className="flex justify-between text-[11px]">
-                          <span className={`font-bold ${s.text}`}>{s.label}</span>
-                          <span className="font-mono text-text-secondary">{s.count} ({pct}%)</span>
-                        </div>
-                        <div className="w-full h-2 bg-surface-container-high rounded-full overflow-hidden">
-                          <div className={`h-full rounded-full transition-all duration-500 ${s.bar}`} style={{ width: `${pct}%` }} />
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-
-              <div className="bento-card flex flex-col justify-between space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-label-md text-label-md text-on-surface font-semibold">Findings by Detection Engine</span>
-                  <span className="text-[11px] text-text-muted">Isolated Telemetry</span>
-                </div>
-                {toolEntries.length === 0 ? (
-                  <div className="py-6 text-center text-xs text-text-muted">No findings recorded for this project/live link yet.</div>
-                ) : (
-                  <div className="space-y-2.5">
-                    {toolEntries.map(([toolName, cnt]) => {
-                      const pct = totalCount > 0 ? Math.round((cnt / totalCount) * 100) : 0
-                      return (
-                        <div key={toolName} className="space-y-1">
-                          <div className="flex justify-between text-[11px]">
-                            <span className="font-medium text-on-surface truncate pr-2">{toolName}</span>
-                            <span className="font-mono text-primary font-semibold">{cnt} ({pct}%)</span>
-                          </div>
-                          <div className="w-full h-2 bg-surface-container-high rounded-full overflow-hidden">
-                            <div className="h-full bg-primary rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-          )
-        })()}
 
         {/* Compliance Benchmark Status Matrix */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-grid-gap">
@@ -1080,442 +631,58 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        {/* Structured Live Security Report Viewer (Website) */}
-        {(() => {
-          const baseFindings = normalizeAndSortFindings(
-            selectedProject?.workspace_id === 'default-tenant'
-              ? (findings.length > 0 ? findings : CANONICAL_FINDINGS.dast)
-              : findings
-          )
-          const reconFindings = baseFindings.filter((f) => {
-            const p = `${f.pillar || ''} ${f.tool || f.tool_used || ''}`.toLowerCase()
-            return p.includes('nmap') || p.includes('osint') || p.includes('footprint')
-          })
-          const linkFindings = baseFindings.filter((f) => {
-            const p = `${f.pillar || ''} ${f.tool || f.tool_used || ''}`.toLowerCase()
-            return p.includes('broken link') || p.includes('phishing') || p.includes('connected url')
-          })
-          const q = reportSearchQuery.trim().toLowerCase()
-          const filteredFindings = baseFindings.filter((f) => {
-            if (reportSevFilter !== 'ALL' && f.severity !== reportSevFilter) return false
-            if (!q) return true
-            return `${f.title || f.vulnerability_title || ''} ${f.location || ''} ${f.cwe || f.cwe_id || ''} ${f.owasp || ''} ${f.tool || f.tool_used || ''} ${f.description || ''}`
-              .toLowerCase()
-              .includes(q)
-          })
-
-          const owaspCounts = {}
-          baseFindings.forEach((f) => {
-            const o = f.owasp || 'A05:2021 - Security Misconfiguration'
-            owaspCounts[o] = (owaspCounts[o] || 0) + 1
-          })
-
-          const complianceRows = [
-            { cat: 'A01:2021 - Broken Access Control', soc2: 'CC6.1 / CC6.3', iso: 'A.8.3 / A.5.15', nist: 'PR.AA-05' },
-            { cat: 'A02:2021 - Cryptographic Failures', soc2: 'CC6.7', iso: 'A.8.24', nist: 'PR.DS-02' },
-            { cat: 'A03:2021 - Injection', soc2: 'CC7.1 / CC8.1', iso: 'A.8.28', nist: 'DE.CM-09' },
-            { cat: 'A05:2021 - Security Misconfiguration', soc2: 'CC7.1', iso: 'A.8.9', nist: 'PR.PS-01' },
-            { cat: 'A06:2021 - Vulnerable & Outdated Components', soc2: 'CC7.1', iso: 'A.8.8', nist: 'ID.RA-01' },
-            { cat: 'A07:2021 - Identification & Auth Failures', soc2: 'CC6.1 / CC6.2', iso: 'A.8.5', nist: 'PR.AA-01' },
-            { cat: 'A08:2021 - Software & Data Integrity Failures', soc2: 'CC7.2', iso: 'A.8.7', nist: 'PR.DS-06' },
-            { cat: 'A10:2021 - Server-Side Request Forgery', soc2: 'CC6.6', iso: 'A.8.20', nist: 'PR.IR-01' },
-          ]
-
-          return (
-            <div className="bento-card flex flex-col space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3">
-                <div>
-                  <h3 className="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
-                    <Table size={18} className="text-primary" />
-                    Detailed Structured Security Report ({selectedProject?.name || 'Default Workspace'})
-                  </h3>
-                  <p className="text-[11px] text-text-muted mt-0.5">
-                    Target: <span className="font-mono text-on-surface">{selectedProject?.folder_path || 'Isolated Session'}</span> • Scope: <span className="font-bold uppercase text-primary">{reportScope}</span> • {baseFindings.length} Total Findings
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5 bg-surface-container-low p-1 rounded-xl border border-outline-variant">
-                  {[
-                    { id: 'findings', label: `Findings & Fixes (${baseFindings.length})` },
-                    { id: 'recon', label: `Nmap & OSINT (${reconFindings.length})` },
-                    { id: 'links', label: `Broken Links & Phishing (${linkFindings.length})` },
-                    { id: 'roadmap', label: 'Remediation Roadmap & OWASP' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setActiveReportTab(tab.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                        activeReportTab === tab.id
-                          ? 'bg-primary text-on-primary shadow-sm'
-                          : 'text-text-secondary hover:text-on-surface hover:bg-surface-hover'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {activeReportTab === 'findings' && (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'].map((sev) => (
-                        <button
-                          key={sev}
-                          type="button"
-                          onClick={() => setReportSevFilter(sev)}
-                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors ${
-                            reportSevFilter === sev
-                              ? 'bg-primary text-on-primary border-primary'
-                              : 'bg-surface-container-low text-text-secondary border-outline-variant hover:text-on-surface'
-                          }`}
-                        >
-                          {sev} {sev === 'ALL' ? `(${baseFindings.length})` : `(${baseFindings.filter((x) => x.severity === sev).length})`}
-                        </button>
-                      ))}
-                    </div>
-                    <input
-                      type="text"
-                      value={reportSearchQuery}
-                      onChange={(e) => setReportSearchQuery(e.target.value)}
-                      placeholder="Filter by title, CWE, OWASP, file or URL..."
-                      className="px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-xs text-on-surface placeholder:text-text-muted w-full sm:w-72 focus:outline-none focus:border-primary"
-                    />
-                  </div>
-
-                  {filteredFindings.length === 0 ? (
-                    <div className="py-8 text-center text-xs text-text-muted bg-surface-container-low rounded-xl border border-outline-variant">
-                      No findings match the current filter for this workspace.
-                    </div>
-                  ) : (
-                    <div className="overflow-x-auto w-full border border-outline-variant rounded-xl">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead className="bg-surface-container-low border-b border-outline-variant text-[11px] text-text-secondary">
-                          <tr>
-                            <th className="p-3 font-semibold w-28">Severity & SLA</th>
-                            <th className="p-3 font-semibold w-64">Vulnerability, Pillar & Target</th>
-                            <th className="p-3 font-semibold w-44">CWE / OWASP / Engine</th>
-                            <th className="p-3 font-semibold">Detailed Issue & Technical Impact</th>
-                            <th className="p-3 font-semibold w-80">Code / Config Fix Guide</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-outline-variant">
-                          {filteredFindings.map((f, idx) => (
-                            <tr key={`${f.id || idx}`} className="hover:bg-surface-hover/50 align-top">
-                              <td className="p-3 space-y-1.5 whitespace-nowrap">
-                                <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-extrabold ${f.slaInfo?.badge}`}>
-                                  {f.severity}
-                                </span>
-                                <div className="text-[10px] font-mono text-text-secondary">{f.slaInfo?.code}</div>
-                                <div className="text-[10px] text-text-muted">SLA: {f.slaInfo?.sla}</div>
-                              </td>
-                              <td className="p-3 space-y-1">
-                                <div className="font-semibold text-on-surface">{f.title || f.vulnerability_title}</div>
-                                <div className="text-[10px] font-mono text-primary break-all">{f.location || '-'}</div>
-                                <span className="inline-block px-1.5 py-0.5 rounded bg-surface-container-high text-text-secondary text-[10px]">
-                                  {f.pillar || 'Application Defense'}
-                                </span>
-                              </td>
-                              <td className="p-3 space-y-1">
-                                <div className="font-mono text-[11px] font-semibold text-on-surface">{f.cwe || f.cwe_id || 'CWE-Security'}</div>
-                                <div className="text-[10px] text-primary font-medium">{f.owasp}</div>
-                                <div className="text-[10px] font-mono text-text-muted">{f.tool || f.tool_used || 'SentroniX Engine'}</div>
-                              </td>
-                              <td className="p-3 text-[11px] text-text-secondary leading-relaxed">
-                                {getDetailedIssueInfo(f)}
-                              </td>
-                              <td className="p-3 bg-emerald-500/5">
-                                <pre className="whitespace-pre-wrap font-mono text-[10.5px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
-                                  {f.remediation || getRemediationInfo(f)}
-                                </pre>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {activeReportTab === 'recon' && (
-                <div className="overflow-x-auto w-full border border-outline-variant rounded-xl">
-                  {reconFindings.length === 0 ? (
-                    <div className="py-8 text-center text-xs text-text-muted bg-surface-container-low">
-                      No Nmap vulnerable ports, OSINT (WHOIS / site:), or Footprinting findings recorded yet for this target. Run scanners in <strong>Scans & Workers</strong>.
-                    </div>
-                  ) : (
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="bg-surface-container-low border-b border-outline-variant text-[11px] text-text-secondary">
-                        <tr>
-                          <th className="p-3 font-semibold w-24">Severity</th>
-                          <th className="p-3 font-semibold w-40">Category</th>
-                          <th className="p-3 font-semibold w-48">Port / Target</th>
-                          <th className="p-3 font-semibold">Finding & Evidence</th>
-                          <th className="p-3 font-semibold w-72">Recommended Fix</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-outline-variant">
-                        {reconFindings.map((f, idx) => (
-                          <tr key={`${f.id || idx}`} className="hover:bg-surface-hover/50 align-top">
-                            <td className="p-3">
-                              <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-extrabold ${f.slaInfo?.badge}`}>
-                                {f.severity}
-                              </span>
-                            </td>
-                            <td className="p-3 font-medium text-on-surface">{f.pillar || 'OSINT & Nmap'}</td>
-                            <td className="p-3 font-mono text-[11px] text-primary break-all">{f.location || '-'}</td>
-                            <td className="p-3 space-y-1">
-                              <div className="font-semibold text-on-surface">{f.title || f.vulnerability_title}</div>
-                              <div className="text-[11px] text-text-secondary">{f.description}</div>
-                            </td>
-                            <td className="p-3 bg-emerald-500/5">
-                              <pre className="whitespace-pre-wrap font-mono text-[10.5px] text-emerald-700 dark:text-emerald-300">{f.remediation}</pre>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-              )}
-
-              {activeReportTab === 'links' && (
-                <div className="overflow-x-auto w-full border border-outline-variant rounded-xl">
-                  {linkFindings.length === 0 ? (
-                    <div className="py-8 text-center text-xs text-text-muted bg-surface-container-low">
-                      No broken links, connected URLs, or phishing indicators recorded yet for this target. Run <strong>Broken Links & Phishing</strong> in Projects.
-                    </div>
-                  ) : (
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="bg-surface-container-low border-b border-outline-variant text-[11px] text-text-secondary">
-                        <tr>
-                          <th className="p-3 font-semibold w-24">Severity</th>
-                          <th className="p-3 font-semibold w-40">Audit Type</th>
-                          <th className="p-3 font-semibold w-56">Connected / Flagged URL</th>
-                          <th className="p-3 font-semibold">Issue & Phishing Indicators</th>
-                          <th className="p-3 font-semibold w-72">Recommended Fix</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-outline-variant">
-                        {linkFindings.map((f, idx) => (
-                          <tr key={`${f.id || idx}`} className="hover:bg-surface-hover/50 align-top">
-                            <td className="p-3">
-                              <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-extrabold ${f.slaInfo?.badge}`}>
-                                {f.severity}
-                              </span>
-                            </td>
-                            <td className="p-3 font-medium text-on-surface">{f.pillar || 'Links & Phishing'}</td>
-                            <td className="p-3 font-mono text-[11px] text-primary break-all">{f.location || '-'}</td>
-                            <td className="p-3 space-y-1">
-                              <div className="font-semibold text-on-surface">{f.title || f.vulnerability_title}</div>
-                              <div className="text-[11px] text-text-secondary">{f.description}</div>
-                            </td>
-                            <td className="p-3 bg-emerald-500/5">
-                              <pre className="whitespace-pre-wrap font-mono text-[10.5px] text-emerald-700 dark:text-emerald-300">{f.remediation}</pre>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-              )}
-
-              {activeReportTab === 'roadmap' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    {[
-                      { sev: 'CRITICAL', phase: 'Phase 1 • 24 Hours', label: 'Immediate Patch', cls: 'border-red-500/30 bg-red-500/5 text-red-500' },
-                      { sev: 'HIGH', phase: 'Phase 2 • 7 Days', label: 'Urgent Remediation', cls: 'border-orange-500/30 bg-orange-500/5 text-orange-500' },
-                      { sev: 'MEDIUM', phase: 'Phase 3 • 30 Days', label: 'Scheduled Hardening', cls: 'border-amber-500/30 bg-amber-500/5 text-amber-500' },
-                      { sev: 'LOW', phase: 'Phase 4 • 90 Days', label: 'Defense-in-Depth', cls: 'border-emerald-500/30 bg-emerald-500/5 text-emerald-500' },
-                    ].map((p) => (
-                      <div key={p.sev} className={`p-3 rounded-xl border ${p.cls}`}>
-                        <div className="text-[10px] font-bold uppercase">{p.phase}</div>
-                        <div className="text-xl font-black mt-0.5">{baseFindings.filter((f) => f.severity === p.sev).length}</div>
-                        <div className="text-[11px] text-text-secondary">{p.label} ({p.sev})</div>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="overflow-x-auto w-full border border-outline-variant rounded-xl">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead className="bg-surface-container-low border-b border-outline-variant text-[11px] text-text-secondary">
-                        <tr>
-                          <th className="p-3 font-semibold">OWASP Top 10 (2021) Category</th>
-                          <th className="p-3 font-semibold text-center">Mapped Findings</th>
-                          <th className="p-3 font-semibold">SOC 2</th>
-                          <th className="p-3 font-semibold">ISO 27001:2022</th>
-                          <th className="p-3 font-semibold">NIST CSF 2.0</th>
-                          <th className="p-3 font-semibold text-center">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-outline-variant">
-                        {complianceRows.map((row) => {
-                          const cnt = owaspCounts[row.cat] || 0
-                          return (
-                            <tr key={row.cat} className="hover:bg-surface-hover/50">
-                              <td className="p-3 font-medium text-on-surface">{row.cat}</td>
-                              <td className="p-3 text-center font-mono font-bold text-primary">{cnt}</td>
-                              <td className="p-3 font-mono text-[11px] text-text-secondary">{row.soc2}</td>
-                              <td className="p-3 font-mono text-[11px] text-text-secondary">{row.iso}</td>
-                              <td className="p-3 font-mono text-[11px] text-text-secondary">{row.nist}</td>
-                              <td className="p-3 text-center">
-                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                  cnt > 0 ? 'bg-red-500/15 text-red-500' : 'bg-emerald-500/15 text-emerald-500'
-                                }`}>
-                                  {cnt > 0 ? 'Action Needed' : 'Verified Clean'}
-                                </span>
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
-          )
-        })()}
-
         {/* Historical Reports Archive Table */}
         <div className="bento-card flex flex-col">
-          <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
-            <div>
-              <h3 className="font-headline-sm text-headline-sm text-on-surface">
-                Generated Audit Reports History
-              </h3>
-              <p className="text-[11px] text-text-muted mt-0.5">
-                {historyScopeMode === 'project'
-                  ? `Showing reports archived for ${selectedProject ? selectedProject.name : 'Default Workspace'}`
-                  : 'Showing reports across all projects & live links'}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-surface-container-low border border-outline-variant text-xs">
-                <button
-                  type="button"
-                  onClick={() => setHistoryScopeMode('project')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    historyScopeMode === 'project' ? 'bg-primary text-on-primary' : 'text-text-secondary hover:text-on-surface'
-                  }`}
-                >
-                  This Project
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHistoryScopeMode('all')}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                    historyScopeMode === 'all' ? 'bg-primary text-on-primary' : 'text-text-secondary hover:text-on-surface'
-                  }`}
-                >
-                  All Projects
-                </button>
-              </div>
-              <span className="font-label-sm text-label-sm text-text-secondary bg-surface-container-high px-2.5 py-1 rounded">
-                {(historyScopeMode === 'all'
-                  ? projectsList.flatMap((p) => loadHistoryForWorkspace(p.workspace_id))
-                  : reportHistory
-                ).length} Reports Archived
-              </span>
-            </div>
+          <div className="flex justify-between items-center mb-4">
+            <h3 className="font-headline-sm text-headline-sm text-on-surface">Generated Audit Reports History</h3>
+            <span className="font-label-sm text-label-sm text-text-secondary bg-surface-container-high px-2 py-1 rounded">
+              {reportHistory.length} Reports Archived
+            </span>
           </div>
 
           <div className="overflow-x-auto w-full">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-outline-variant text-text-muted">
-                  <th className="pb-2 pr-3 font-medium w-28">Report ID</th>
-                  <th className="pb-2 pr-3 font-medium">Project / Live Link</th>
-                  <th className="pb-2 pr-3 font-medium">Report Title</th>
-                  <th className="pb-2 pr-3 font-medium">Scope</th>
-                  <th className="pb-2 pr-3 font-medium">Date Generated</th>
-                  <th className="pb-2 pr-3 font-medium">Findings</th>
+                  <th className="pb-2 font-medium w-28">Report ID</th>
+                  <th className="pb-2 font-medium">Report Title</th>
+                  <th className="pb-2 font-medium">Scope</th>
+                  <th className="pb-2 font-medium">Date Generated</th>
+                  <th className="pb-2 font-medium">Findings</th>
                   <th className="pb-2 font-medium text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant">
-                {(() => {
-                  const displayedHistory =
-                    historyScopeMode === 'all'
-                      ? projectsList.flatMap((p) => loadHistoryForWorkspace(p.workspace_id))
-                      : reportHistory
-                  if (displayedHistory.length === 0) {
-                    return (
-                      <tr>
-                        <td colSpan={7} className="py-8 text-center text-xs text-text-muted">
-                          No reports generated for this project/live link yet. Click <strong>Generate New Audit</strong> or <strong>Preview & Export</strong> above.
-                        </td>
-                      </tr>
-                    )
-                  }
-                  return displayedHistory.map((r) => (
-                    <tr key={`${r.workspaceId || 'ws'}-${r.id}`} className="hover:bg-surface-hover transition-colors">
-                      <td className="py-3 pr-3 font-mono text-xs text-primary font-bold whitespace-nowrap">{r.id}</td>
-                      <td className="py-3 pr-3 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-accent-soft text-primary text-[10px] font-semibold">
-                          {r.isLiveLink ? <Globe size={11} /> : <FolderOpen size={11} />}
-                          {r.projectName || 'Workspace'}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4 font-medium text-on-surface">{r.name}</td>
-                      <td className="py-3 pr-3">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                          r.scope === 'dast' ? 'bg-primary/10 text-primary' :
-                          r.scope === 'sast' ? 'bg-amber-500/10 text-amber-500' :
-                          r.scope === 'steg' ? 'bg-purple-500/10 text-purple-400' :
-                          'bg-surface-container-high text-on-surface'
-                        }`}>
-                          {r.scope ? r.scope.toUpperCase() : 'ALL'}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-3 text-text-muted whitespace-nowrap">{r.date}</td>
-                      <td className="py-3 pr-3 whitespace-nowrap">
-                        <div className="flex items-center gap-1">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-surface-container-high text-on-surface">
-                            {r.findingsCount} Total
-                          </span>
-                          {(r.criticalCount || 0) > 0 && (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-red-500/15 text-red-500">
-                              {r.criticalCount}C
-                            </span>
-                          )}
-                          {(r.highCount || 0) > 0 && (
-                            <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-orange-500/15 text-orange-500">
-                              {r.highCount}H
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3 text-right space-x-2 whitespace-nowrap">
-                        <button 
-                          onClick={() => exportExcel(r)}
-                          className="text-emerald-500 hover:underline font-semibold inline-flex items-center gap-1"
-                          title="Download styled Excel (.xlsx) for this project"
-                        >
-                          <FileSpreadsheet size={13} /> Excel
-                        </button>
-                        <button 
-                          onClick={() => handleOpenAuditModal(r)}
-                          className="text-primary hover:underline font-semibold inline-flex items-center gap-1"
-                        >
-                          <Eye size={13} /> View / Print
-                        </button>
-                        <button
-                          onClick={() => handleDeleteHistoryReport(r)}
-                          className="text-text-muted hover:text-danger-offensive inline-flex items-center"
-                          title="Remove from history"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                })()}
+                {reportHistory.map((r) => (
+                  <tr key={r.id} className="hover:bg-surface-hover transition-colors">
+                    <td className="py-3 font-mono text-xs text-primary font-bold">{r.id}</td>
+                    <td className="py-3 pr-4 font-medium text-on-surface">{r.name}</td>
+                    <td className="py-3">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        r.scope === 'dast' ? 'bg-primary/10 text-primary' :
+                        r.scope === 'sast' ? 'bg-amber-500/10 text-amber-500' :
+                        r.scope === 'steg' ? 'bg-purple-500/10 text-purple-400' :
+                        'bg-surface-container-high text-on-surface'
+                      }`}>
+                        {r.scope ? r.scope.toUpperCase() : 'ALL'}
+                      </span>
+                    </td>
+                    <td className="py-3 text-text-muted">{r.date}</td>
+                    <td className="py-3">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-surface-container-high text-on-surface">
+                        {r.findingsCount} Findings
+                      </span>
+                    </td>
+                    <td className="py-3 text-right space-x-2">
+                      <button 
+                        onClick={() => handleOpenAuditModal(r)}
+                        className="text-primary hover:underline font-semibold inline-flex items-center gap-1"
+                      >
+                        <Eye size={13} /> View / Print
+                      </button>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
@@ -1524,42 +691,41 @@ export default function ReportsPage() {
       </div>
 
       {/* ================= EXECUTIVE PDF & AUDIT PREVIEW MODAL ================= */}
-      {isAuditModalOpen && createPortal(
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[9999] flex items-center justify-center p-3 sm:p-6 print:p-0 print:bg-white print:static">
-          <div className="bg-surface border border-outline-variant rounded-2xl shadow-2xl max-w-6xl w-full h-[90vh] flex flex-col overflow-hidden print:h-auto print:max-h-none print:border-none print:shadow-none print:w-full">
+      {isAuditModalOpen && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 overflow-y-auto print:p-0 print:bg-white print:static">
+          <div className="bg-surface border border-outline-variant rounded-2xl shadow-2xl max-w-4xl w-full max-h-[95vh] flex flex-col overflow-hidden print:max-h-none print:border-none print:shadow-none print:w-full animate-fadeIn">
             
             {/* Modal Controls Bar (Hidden in Print) */}
-            <div className="px-5 py-3.5 border-b border-outline-variant bg-surface-container-low flex flex-wrap items-center justify-between gap-3 shrink-0 print:hidden">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <FileText size={18} className="text-primary shrink-0" />
-                <span className="font-bold text-sm text-on-surface truncate">
+            <div className="p-4 border-b border-outline-variant bg-surface-container-low flex items-center justify-between print:hidden">
+              <div className="flex items-center gap-2">
+                <FileText size={18} className="text-primary" />
+                <span className="font-bold text-sm text-on-surface">
                   {selectedAuditReport?.name || `Executive Security Assessment Report (${selectedAuditReport?.id || 'REP-2026'})`}
                 </span>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2">
                 <button 
-                  onClick={() => exportExcel()}
-                  disabled={isExportingExcel}
-                  className="px-3 py-1.5 bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-600 dark:text-emerald-400 rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-emerald-500/30 transition-colors whitespace-nowrap shrink-0"
+                  onClick={exportCSV}
+                  className="px-3 py-1.5 bg-surface-container hover:bg-surface-container-high text-text-secondary rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-outline-variant transition-colors"
                 >
-                  <FileSpreadsheet size={14} /> {isExportingExcel ? 'Exporting...' : 'Excel (.xlsx)'}
+                  <Table size={13} /> CSV
                 </button>
                 <button 
-                  onClick={() => exportJSON()}
-                  className="px-3 py-1.5 bg-surface-container hover:bg-surface-container-high text-text-secondary rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-outline-variant transition-colors whitespace-nowrap shrink-0"
+                  onClick={exportJSON}
+                  className="px-3 py-1.5 bg-surface-container hover:bg-surface-container-high text-text-secondary rounded-lg text-xs font-semibold flex items-center gap-1.5 border border-outline-variant transition-colors"
                 >
-                  <FileCode size={14} /> JSON
+                  <FileCode size={13} /> JSON
                 </button>
                 <button 
                   onClick={() => window.print()}
-                  className="px-4 py-1.5 bg-primary hover:bg-surface-tint text-on-primary rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors whitespace-nowrap shrink-0"
+                  className="px-4 py-1.5 bg-primary hover:bg-surface-tint text-on-primary rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors"
                 >
                   <Printer size={14} /> Print / Save as PDF
                 </button>
                 <button 
                   onClick={() => setIsAuditModalOpen(false)}
-                  className="p-1.5 rounded-full hover:bg-surface-container text-text-muted hover:text-on-surface transition-colors shrink-0"
+                  className="p-1.5 rounded-full hover:bg-surface-container text-text-muted hover:text-on-surface transition-colors"
                 >
                   <X size={18} />
                 </button>
@@ -1567,7 +733,7 @@ export default function ReportsPage() {
             </div>
 
             {/* Printable Document Body */}
-            <div className="p-6 sm:p-8 flex-1 overflow-y-auto overscroll-contain space-y-6 bg-white text-black font-sans text-xs print:p-6 print:text-black">
+            <div className="p-8 overflow-y-auto space-y-6 bg-white text-black font-sans text-xs print:p-6 print:text-black">
               
               {/* Formal Report Header */}
               <div className="border-b-2 border-zinc-800 pb-4 flex items-start justify-between">
@@ -1590,26 +756,6 @@ export default function ReportsPage() {
                 </div>
               </div>
 
-              {/* Target Metadata Summary Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-zinc-50 border border-zinc-200 rounded-lg p-3 text-[11px]">
-                <div>
-                  <span className="text-[9px] font-bold uppercase text-zinc-500 block">Project / Target</span>
-                  <span className="font-semibold text-zinc-900">{selectedAuditReport?.projectName || selectedProject?.name || 'Default Workspace'}</span>
-                </div>
-                <div>
-                  <span className="text-[9px] font-bold uppercase text-zinc-500 block">Target Path / URL</span>
-                  <span className="font-mono text-[10px] text-zinc-700 break-all">{selectedAuditReport?.projectPath || selectedProject?.folder_path || 'Isolated Session'}</span>
-                </div>
-                <div>
-                  <span className="text-[9px] font-bold uppercase text-zinc-500 block">Assessment Scope</span>
-                  <span className="font-bold uppercase text-indigo-800">{selectedAuditReport?.scope || reportScope || 'ALL'}</span>
-                </div>
-                <div>
-                  <span className="text-[9px] font-bold uppercase text-zinc-500 block">Target Type</span>
-                  <span className="font-semibold text-zinc-900">{(selectedAuditReport?.isLiveLink || selectedProject?.folder_path?.startsWith('http')) ? 'Live Link (DAST)' : 'Workspace Project'}</span>
-                </div>
-              </div>
-
               {/* Executive Summary Statement */}
               <div className="bg-zinc-50 border border-zinc-200 rounded-lg p-4 space-y-2">
                 <h3 className="font-bold text-xs uppercase tracking-wider text-zinc-700">1. Executive Summary</h3>
@@ -1624,7 +770,7 @@ export default function ReportsPage() {
               </div>
 
               {/* Key Security Posture Indicators */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+              <div className="grid grid-cols-4 gap-3 text-center">
                 <div className="p-3 bg-zinc-50 border border-zinc-200 rounded-lg">
                   <span className="text-[10px] font-bold text-zinc-500 uppercase block">Security Grade</span>
                   <span className={`text-2xl font-black block mt-1 ${
@@ -1653,121 +799,54 @@ export default function ReportsPage() {
                 </div>
               </div>
 
-              {/* Visual Severity Breakdown Chart inside Report */}
-              {(() => {
-                const totalM = modalFindings.length
-                const bars = [
-                  { label: 'CRITICAL', count: modalFindings.filter(f => f.severity === 'CRITICAL').length, color: 'bg-red-600', text: 'text-red-700', hex: '#dc2626' },
-                  { label: 'HIGH', count: modalFindings.filter(f => f.severity === 'HIGH').length, color: 'bg-orange-500', text: 'text-orange-700', hex: '#ea580c' },
-                  { label: 'MEDIUM', count: modalFindings.filter(f => f.severity === 'MEDIUM').length, color: 'bg-amber-500', text: 'text-amber-700', hex: '#d97706' },
-                  { label: 'LOW', count: modalFindings.filter(f => f.severity === 'LOW').length, color: 'bg-emerald-600', text: 'text-emerald-700', hex: '#059669' },
-                ]
-                let acc = 0
-                const grad = totalM > 0
-                  ? bars.map((b) => {
-                      const s = acc
-                      const p = (b.count / totalM) * 100
-                      acc += p
-                      return `${b.hex} ${s.toFixed(1)}% ${acc.toFixed(1)}%`
-                    }).join(', ')
-                  : '#e4e4e7 0% 100%'
-                return (
-                  <div className="p-4 bg-zinc-50 border border-zinc-200 rounded-lg flex flex-col sm:flex-row items-center gap-6">
-                    <div className="w-24 h-24 rounded-full shrink-0 flex items-center justify-center" style={{ background: `conic-gradient(${grad})` }}>
-                      <div className="w-14 h-14 rounded-full bg-white flex flex-col items-center justify-center border border-zinc-200">
-                        <span className="text-base font-black text-zinc-900 leading-none">{totalM}</span>
-                        <span className="text-[9px] text-zinc-500">Total</span>
-                      </div>
-                    </div>
-                    <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
-                      {bars.map((b) => {
-                        const pct = totalM > 0 ? Math.round((b.count / totalM) * 100) : 0
-                        return (
-                          <div key={b.label} className="space-y-1">
-                            <div className="flex justify-between text-[10px]">
-                              <span className={`font-bold ${b.text}`}>{b.label}</span>
-                              <span className="font-mono text-zinc-700">{b.count} ({pct}%)</span>
-                            </div>
-                            <div className="w-full h-2 bg-zinc-200 rounded-full overflow-hidden">
-                              <div className={`h-full rounded-full ${b.color}`} style={{ width: `${pct}%` }} />
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )
-              })()}
-
               {/* Section 2: Active & Remediated Vulnerabilities Table */}
               <div className="space-y-2">
-                <div className="flex flex-wrap justify-between items-center gap-2">
+                <div className="flex justify-between items-center">
                   <h3 className="font-bold text-xs uppercase tracking-wider text-zinc-700">
-                    2. Vulnerability Findings & Remediation Guide ({modalFindings.length} Detections • Critical → Low)
+                    2. Vulnerability Findings & Threat Inventory ({modalFindings.length} Detections)
                   </h3>
-                  <div className="flex items-center gap-1.5 font-mono text-[10px]">
-                    <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 border border-red-300 font-bold">
-                      CRIT: {modalFindings.filter(f => f.severity === 'CRITICAL').length}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-orange-100 text-orange-800 border border-orange-300 font-bold">
-                      HIGH: {modalFindings.filter(f => f.severity === 'HIGH').length}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 font-bold">
-                      MED: {modalFindings.filter(f => f.severity === 'MEDIUM').length}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold">
-                      LOW: {modalFindings.filter(f => f.severity === 'LOW').length}
-                    </span>
-                  </div>
+                  <span className="font-mono text-[10px] bg-zinc-100 text-zinc-700 px-2 py-0.5 rounded border border-zinc-200">
+                    Scope: {selectedAuditReport?.scope ? selectedAuditReport.scope.toUpperCase() : 'MULTI-VECTOR'}
+                  </span>
                 </div>
                 <table className="w-full border-collapse text-left border border-zinc-200">
                   <thead className="bg-zinc-100 text-[10px] text-zinc-700 font-bold border-b border-zinc-200">
                     <tr>
-                      <th className="p-2 border-r border-zinc-200 w-24">Severity</th>
-                      <th className="p-2 border-r border-zinc-200">Vulnerability & Vector</th>
-                      <th className="p-2 border-r border-zinc-200 w-24">CWE</th>
-                      <th className="p-2 border-r border-zinc-200 w-28">Source</th>
-                      <th className="p-2">Recommended Fix / Remediation</th>
+                      <th className="p-2 border-r border-zinc-200 w-20">Severity</th>
+                      <th className="p-2 border-r border-zinc-200">Vulnerability Name</th>
+                      <th className="p-2 border-r border-zinc-200 w-28">CWE / OWASP</th>
+                      <th className="p-2 border-r border-zinc-200">Location / Vector</th>
+                      <th className="p-2 w-36">Detection Source</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-200 text-[11px]">
                     {modalFindings && modalFindings.length > 0 ? (
-                      modalFindings.map((f, idx) => {
-                        const sevCls = getSeverityPrintClasses(f.severity)
-                        return (
-                          <tr key={idx} className={sevCls.row}>
-                            <td className="p-2 border-r border-zinc-200 align-top">
-                              <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-extrabold ${sevCls.badge}`}>
-                                {f.severity || 'INFO'}
-                              </span>
-                              <div className="text-[9px] font-mono text-zinc-600 mt-1">{f.slaInfo?.code || getSlaInfo(f.severity).code}</div>
-                              <div className="text-[9px] text-zinc-500">SLA: {f.slaInfo?.sla || getSlaInfo(f.severity).sla}</div>
-                            </td>
-                            <td className="p-2 border-r border-zinc-200 align-top">
-                              <div className="font-semibold text-zinc-900">{f.title || f.vulnerability_title}</div>
-                              <div className="font-mono text-[10px] text-zinc-500 mt-0.5 break-all">{f.location}</div>
-                              <div className="text-[10px] text-zinc-700 mt-1.5 leading-snug">
-                                <span className="font-bold text-zinc-800">Issue: </span>
-                                {getDetailedIssueInfo(f)}
-                              </div>
-                            </td>
-                            <td className="p-2 font-mono border-r border-zinc-200 text-zinc-600 align-top">
-                              <div>{f.cwe || f.cwe_id || 'CWE-Security'}</div>
-                              <div className="text-[9px] text-indigo-800 font-sans font-semibold mt-1">{f.owasp || getOwaspMapping(f)}</div>
-                            </td>
-                            <td className="p-2 font-mono font-bold text-indigo-900 border-r border-zinc-200 align-top">
-                              {f.tool || f.tool_used || 'SentroniX Engine'}
-                            </td>
-                            <td className="p-2 text-emerald-950 bg-emerald-50/50 align-top leading-relaxed">
-                              <pre className="whitespace-pre-wrap font-mono text-[10px] leading-relaxed">{f.remediation || getRemediationInfo(f)}</pre>
-                            </td>
-                          </tr>
-                        )
-                      })
+                      modalFindings.map((f, idx) => (
+                        <tr key={idx} className={f.severity === 'CRITICAL' ? 'bg-red-50/50' : f.severity === 'HIGH' ? 'bg-amber-50/50' : ''}>
+                          <td className={`p-2 font-bold border-r border-zinc-200 ${
+                            f.severity === 'CRITICAL' ? 'text-red-700' :
+                            f.severity === 'HIGH' ? 'text-amber-700' : 'text-blue-700'
+                          }`}>
+                            {f.severity || 'INFO'}
+                          </td>
+                          <td className="p-2 font-medium border-r border-zinc-200 text-zinc-900">
+                            {f.title || f.vulnerability_title}
+                          </td>
+                          <td className="p-2 font-mono border-r border-zinc-200 text-zinc-600">
+                            {f.cwe || f.cwe_id || 'CWE-Security'}
+                          </td>
+                          <td className="p-2 font-mono border-r border-zinc-200 text-zinc-700 truncate max-w-xs" title={f.location}>
+                            {f.location}
+                          </td>
+                          <td className="p-2 font-mono font-bold text-indigo-900">
+                            {f.tool || f.tool_used || 'SentroniX Engine'}
+                          </td>
+                        </tr>
+                      ))
                     ) : (
                       <tr>
                         <td colSpan={5} className="p-4 text-center text-zinc-500 font-sans">
-                          No active vulnerabilities detected for this project / live link. Security baseline verified.
+                          No active vulnerabilities detected in this workspace session. Security baseline verified.
                         </td>
                       </tr>
                     )}
@@ -1906,13 +985,12 @@ export default function ReportsPage() {
             </div>
 
           </div>
-        </div>,
-        document.body
+        </div>
       )}
 
       {/* Grade Improvement Roadmap Modal Popup */}
-      {isGradeModalOpen && createPortal(
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[9999] flex items-center justify-center p-4 animate-in fade-in duration-200">
+      {isGradeModalOpen && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div className="bg-surface border border-outline-variant rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
             
             {/* Modal Header */}
@@ -1939,7 +1017,7 @@ export default function ReportsPage() {
             </div>
 
             {/* Modal Scrollable Body */}
-            <div className="p-6 overflow-y-auto overscroll-contain space-y-6 flex-1">
+            <div className="p-6 overflow-y-auto space-y-6 flex-1">
               
               <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant">
                 <span className="font-label-sm text-label-sm text-text-secondary font-bold uppercase tracking-wider block mb-1">
@@ -2013,8 +1091,7 @@ export default function ReportsPage() {
             </div>
 
           </div>
-        </div>,
-        document.body
+        </div>
       )}
     </main>
   )

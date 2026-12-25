@@ -18,33 +18,14 @@
     "password", "auth", "confirm", "wallet", "suspended", "billing", "payment"
   ];
 
-  const TRUSTED_OFFICIAL_DOMAINS = [
-    "localhost", "127.0.0.1", "github.com", "githubusercontent.com", "github.io",
-    "microsoft.com", "visualstudio.com", "aka.ms", "live.com", "office.com",
-    "google.com", "googleapis.com", "gstatic.com", "withgoogle.com", "youtube.com", "youtu.be",
-    "apple.com", "icloud.com", "amazon.com", "aws.amazon.com", "amzn.to",
-    "python.org", "pypi.org", "nodejs.org", "npmjs.com", "nmap.org", "wireshark.org",
-    "mozilla.org", "ubuntu.com", "debian.org", "docker.com", "cloudflare.com",
-    "paypal.com", "netflix.com", "linkedin.com", "facebook.com", "instagram.com",
-    "whatsapp.com", "wa.me", "binance.com", "coinbase.com", "wikipedia.org", "sourceforge.net"
-  ];
-
-  const HIGH_RISK_SCRIPT_EXTS = [
-    ".scr", ".hta", ".pif", ".vbs", ".vbe"
+  const DANGEROUS_EXTENSIONS = [
+    ".exe", ".scr", ".bat", ".cmd", ".vbs", ".js", ".hta", ".iso", ".pif"
   ];
 
   let totalScanned = 0;
   let threatsFound = 0;
   let lastReportedScanned = 0;
   let lastReportedThreats = 0;
-
-  function isTrustedHost(host) {
-    if (!host) return false;
-    const h = host.toLowerCase();
-    const currentHost = (window.location.hostname || "").toLowerCase();
-    if (currentHost && (h === currentHost || h.endsWith("." + currentHost))) return true;
-    return TRUSTED_OFFICIAL_DOMAINS.some((d) => h === d || h.endsWith("." + d));
-  }
 
   function analyzeLink(a) {
     if (!a.href || a.href.startsWith("javascript:") || a.href.startsWith("#") || a.dataset.sentronixScanned) {
@@ -53,45 +34,34 @@
     a.dataset.sentronixScanned = "true";
     totalScanned++;
 
-    let urlObj;
-    try {
-      urlObj = new URL(a.href);
-    } catch (e) {
-      return;
-    }
-    if (urlObj.protocol !== "http:" && urlObj.protocol !== "https:") return;
-
-    const host = urlObj.hostname.toLowerCase();
-    const pathname = urlObj.pathname.toLowerCase();
     const href = a.href.toLowerCase();
     const anchorText = (a.innerText || "").trim().toLowerCase();
-
-    // Never false-positive official/trusted domains or same-origin links
-    if (isTrustedHost(host)) {
-      return;
-    }
 
     let riskScore = 0;
     let reasons = [];
 
-    // 1. Text vs Href Domain Mismatch (only when anchor text explicitly mimics a domain like brand.com or login)
+    // 1. Text vs Href Domain Mismatch (Classic Phishing)
     for (const brand of KNOWN_BRANDS) {
-      if (anchorText.includes(brand + ".com") || anchorText.includes(brand + ".org") || anchorText.includes("https://" + brand)) {
-        if (!host.endsWith(brand + ".com") && !host.endsWith(brand + ".org") && !host.endsWith(brand + ".net")) {
-          riskScore += 60;
-          reasons.push(`Anchor text claims '${brand}', but actual destination is '${host}'.`);
-          break;
-        }
+      if (anchorText.includes(brand + ".com") || anchorText.includes(brand)) {
+        try {
+          const urlObj = new URL(a.href);
+          const host = urlObj.hostname.toLowerCase();
+          if (!host.endsWith(brand + ".com") && !host.endsWith(brand + ".org") && !host.endsWith(brand + ".net")) {
+            riskScore += 60;
+            reasons.push(`Anchor text impersonates '${brand}', but actual destination is '${host}'.`);
+            break;
+          }
+        } catch (e) {}
       }
     }
 
     // 2. Numerical IP Hostname
-    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host)) {
+    if (/^https?:\/\/(\d{1,3}\.){3}\d{1,3}/i.test(href)) {
       riskScore += 45;
       reasons.push("Direct numerical IP address detected instead of domain name.");
     }
 
-    // 3. Typosquatting ONLY on hostname (never match path/query words)
+    // 3. Typosquatting
     const typos = [
       { p: /paypa[l1i]/i, l: "paypal" },
       { p: /g[0o]{2}gle/i, l: "google" },
@@ -100,41 +70,35 @@
       { p: /netf[l1i]x/i, l: "netflix" }
     ];
     for (const typo of typos) {
-      if (typo.p.test(host) && !host.includes(typo.l)) {
+      if (typo.p.test(href) && !href.includes(typo.l)) {
         riskScore += 55;
-        reasons.push(`Typosquatting detected: domain '${host}' mimics legitimate '${typo.l}'.`);
+        reasons.push(`Typosquatting detected: domain mimics legitimate '${typo.l}'.`);
       }
     }
 
-    // 4. Suspicious TLD checked ONLY on hostname (never match .zip downloads or /work paths)
-    const hasSusTld = SUSPICIOUS_TLDS.some((tld) => host.endsWith(tld));
-    const hasPhishWord = PHISHING_KEYWORDS.some((kw) => (pathname + urlObj.search.toLowerCase()).includes(kw));
+    // 4. Suspicious TLD combined with sensitive keywords
+    const hasSusTld = SUSPICIOUS_TLDS.some(tld => href.includes(tld));
+    const hasPhishWord = PHISHING_KEYWORDS.some(kw => href.includes(kw));
     if (hasSusTld && hasPhishWord) {
-      riskScore += 45;
+      riskScore += 40;
       reasons.push("High-risk TLD combined with security/account keywords.");
     } else if (hasSusTld) {
       riskScore += 20;
     }
 
-    // 5. Dangerous script/dropper extensions on untrusted external hosts (do not flag official .exe/.zip/.iso downloads)
-    for (const ext of HIGH_RISK_SCRIPT_EXTS) {
-      if (pathname.endsWith(ext)) {
-        riskScore += 50;
-        reasons.push(`Untrusted external link to high-risk script file (${ext}).`);
+    // 5. Dangerous executable downloads
+    for (const ext of DANGEROUS_EXTENSIONS) {
+      if (href.endsWith(ext) || href.includes(ext + "?")) {
+        riskScore += 70;
+        reasons.push(`Direct link to executable / malware container file (${ext}).`);
         break;
       }
     }
 
-    // 6. Punycode IDN Homograph on hostname
-    if (host.includes("xn--")) {
-      riskScore += 45;
+    // 6. Punycode IDN Homograph
+    if (href.includes("xn--")) {
+      riskScore += 40;
       reasons.push("Punycode (xn--) domain detected; potential homoglyph spoofing.");
-    }
-
-    // 7. Credential confusion '@' in authority
-    if (urlObj.username || href.includes("@") && urlObj.href.split("/")[2]?.includes("@")) {
-      riskScore += 60;
-      reasons.push("URL contains '@' credential confusion delimiter.");
     }
 
     // If High Risk, flag and intercept

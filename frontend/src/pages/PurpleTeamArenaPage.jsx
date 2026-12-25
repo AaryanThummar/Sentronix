@@ -4,16 +4,18 @@ import {
   CheckCircle2, Clock, Send, RefreshCw, Layers, ShieldCheck, 
   ChevronRight, ChevronLeft, ArrowRight, Crosshair, Code, FileText, Globe, 
   Database, Search, Play, Check, Shield, Sliders, ToggleLeft, ToggleRight,
-  Copy, Eye, Lock, ShieldX, AlertTriangle, X, Lightbulb, Cloud, FolderOpen, FileCode
+  Copy, Eye, Lock, ShieldX, AlertTriangle, X
 } from 'lucide-react'
 import AIPatchModal from '../components/AIPatchModal'
 import { apiFetch } from '../apiConfig'
+import { useHorizontalScroll } from '../hooks/useHorizontalScroll'
 
 export default function PurpleTeamArenaPage() {
   const defaultOrigin = typeof window !== 'undefined' && window.location.hostname !== 'localhost'
     ? window.location.origin 
     : 'http://localhost:8000'
 
+  const { elRef: tabsRef, canScrollLeft, canScrollRight, isDragging, scroll: scrollTabs } = useHorizontalScroll()
   const [activeMode, setActiveMode] = useState('atomic') // 'atomic' | 'caldera' | 'seclists' | 'waf_sandbox'
   
   // Scenarios State
@@ -167,9 +169,9 @@ export default function PurpleTeamArenaPage() {
     const timestamp = new Date().toLocaleTimeString()
 
     const newLogs = [
-      `[${timestamp}] [RED TEAM] Initializing adversary strike emulation (${activeScenario?.source_repo || 'PayloadsAllTheThings'}): ${activeScenario?.title}`,
-      `[${timestamp}] [TARGET] Dispatching payload to endpoint -> ${targetOverride || activeScenario?.target_endpoint}`,
-      `[${timestamp}] [PAYLOAD] [${customPayload || activeScenario?.default_payload}]`
+      `[${timestamp}] 🔴 [RED TEAM] Initializing adversary strike emulation (${activeScenario?.source_repo || 'PayloadsAllTheThings'}): ${activeScenario?.title}`,
+      `[${timestamp}] 🎯 [TARGET] Dispatching payload to endpoint -> ${targetOverride || activeScenario?.target_endpoint}`,
+      `[${timestamp}] 📦 [PAYLOAD] [${customPayload || activeScenario?.default_payload}]`
     ]
     setTerminalLogs(prev => [...newLogs, ...prev])
 
@@ -199,9 +201,9 @@ export default function PurpleTeamArenaPage() {
         const completionTime = new Date().toLocaleTimeString()
         const isBlocked = data.blue_team.defense_status.includes("INTERCEPTED")
         const interceptionLogs = [
-          `[${completionTime}] ${isBlocked ? '[BLUE TEAM] THREAT INTERCEPTED!' : '[BLUE TEAM] DEFENSE BYPASS! WAF rule disabled.'} Rule fired: ${data.blue_team.inspection_rule}`,
-          `[${completionTime}] [TELEMETRY] Latency: ${data.blue_team.latency_ms}ms | Decision: ${data.blue_team.defense_status} (HTTP ${data.blue_team.status_code})`,
-          `[${completionTime}] [PURPLE TEAM] ${data.purple_team_convergence.verdict}. Telemetry packet logged.`
+          `[${completionTime}] ${isBlocked ? '🔵 [BLUE TEAM] 🛡️ THREAT INTERCEPTED!' : '⚠️ [BLUE TEAM] 🚨 DEFENSE BYPASS! WAF rule disabled.'} Rule fired: ${data.blue_team.inspection_rule}`,
+          `[${completionTime}] ⚡ [TELEMETRY] Latency: ${data.blue_team.latency_ms}ms | Decision: ${data.blue_team.defense_status} (HTTP ${data.blue_team.status_code})`,
+          `[${completionTime}] ✨ [PURPLE TEAM] ${data.purple_team_convergence.verdict}. Telemetry packet logged.`
         ]
         setTerminalLogs(prev => [...interceptionLogs, ...prev])
         
@@ -219,7 +221,7 @@ export default function PurpleTeamArenaPage() {
     setIsCampaignRunning(true)
     const timestamp = new Date().toLocaleTimeString()
     setTerminalLogs(prev => [
-      `[${timestamp}] [MITRE CALDERA] Initiating Autonomous Multi-Phase Campaign: ${selectedCampaignId}`,
+      `[${timestamp}] ⚔️ [MITRE CALDERA] Initiating Autonomous Multi-Phase Campaign: ${selectedCampaignId}`,
       ...prev
     ])
 
@@ -234,7 +236,7 @@ export default function PurpleTeamArenaPage() {
         setCampaignResult(data)
         const completionTime = new Date().toLocaleTimeString()
         setTerminalLogs(prev => [
-          `[${completionTime}] [BLUE TEAM] Caldera Campaign Interception Complete: All ${data.stages_count} phases successfully evaluated.`,
+          `[${completionTime}] 🔵 [BLUE TEAM] Caldera Campaign Interception Complete: All ${data.stages_count} phases successfully evaluated.`,
           ...prev
         ])
         fetchMetrics()
@@ -250,7 +252,7 @@ export default function PurpleTeamArenaPage() {
     setIsFuzzing(true)
     const timestamp = new Date().toLocaleTimeString()
     setTerminalLogs(prev => [
-      `[${timestamp}] [SECLISTS] Dispatching high-fidelity sensitive path fuzzing dictionary probes...`,
+      `[${timestamp}] 🔍 [SECLISTS] Dispatching high-fidelity sensitive path fuzzing dictionary probes...`,
       ...prev
     ])
 
@@ -261,7 +263,7 @@ export default function PurpleTeamArenaPage() {
         setSeclistsResults(data)
         const completionTime = new Date().toLocaleTimeString()
         setTerminalLogs(prev => [
-          `[${completionTime}] [DEFENSE] SecLists probe scan finished: ${data.length} endpoints inspected.`,
+          `[${completionTime}] 🛡️ [DEFENSE] SecLists probe scan finished: ${data.length} endpoints inspected.`,
           ...prev
         ])
       }
@@ -283,8 +285,8 @@ export default function PurpleTeamArenaPage() {
     setIsLiveScanning(true)
     const timestamp = new Date().toLocaleTimeString()
     setTerminalLogs(prev => [
-      `[${timestamp}] [LIVE FUZZER] Launching targeted adversary attack probes against: ${liveTargetUrl}`,
-      `[${timestamp}] [METHOD] ${liveMethod} | Vectors: [${liveVectors.join(', ')}]`,
+      `[${timestamp}] 🎯 [LIVE FUZZER] Launching targeted adversary attack probes against: ${liveTargetUrl}`,
+      `[${timestamp}] ⚡ [METHOD] ${liveMethod} | Vectors: [${liveVectors.join(', ')}]`,
       ...prev
     ])
 
@@ -315,7 +317,7 @@ export default function PurpleTeamArenaPage() {
         setLiveScanResult(data)
         const completionTime = new Date().toLocaleTimeString()
         setTerminalLogs(prev => [
-          `[${completionTime}] [SCAN COMPLETE] ${data.total_probes} probes fired in ${data.total_latency_ms}ms. Found ${data.vulnerabilities_count} actionable findings.`,
+          `[${completionTime}] 🏁 [SCAN COMPLETE] ${data.total_probes} probes fired in ${data.total_latency_ms}ms. Found ${data.vulnerabilities_count} actionable findings.`,
           ...prev
         ])
         fetchMetrics()
@@ -455,32 +457,93 @@ export default function PurpleTeamArenaPage() {
         </div>
 
         {/* Operation Mode Tabs */}
-        <div className="flex flex-wrap lg:flex-nowrap items-center gap-1.5 border-b border-border-strong w-full pb-2.5">
-          {[
-            { id: 'atomic', icon: Crosshair, label: 'Atomic Strikes', fullTitle: 'Atomic Strikes & Payloads' },
-            { id: 'waf_sandbox', icon: Sliders, label: 'WAF Policy Switchboard', fullTitle: 'WAF Defense Policy Switchboard' },
-            { id: 'live_fuzzer', icon: Globe, label: 'Live Target Fuzzer', fullTitle: 'Live Target Fuzzer' },
-            { id: 'caldera', icon: Swords, label: 'Adversary Campaigns', fullTitle: 'Adversary Campaigns (MITRE Caldera)' },
-            { id: 'seclists', icon: Database, label: 'Path Fuzzer (SecLists)', fullTitle: 'Sensitive Path Fuzzer (SecLists)' },
-          ].map(({ id, icon: TabIcon, label, fullTitle }) => {
-            const isActive = activeMode === id
-            return (
-              <button
-                key={id}
-                type="button"
-                title={fullTitle}
-                onClick={() => setActiveMode(id)}
-                className={`px-2.5 py-1.5 rounded-lg font-label-md text-xs transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                  isActive
-                    ? 'bg-accent-soft text-primary font-bold border border-primary/20 shadow-xs'
-                    : 'text-text-secondary hover:text-on-surface hover:bg-surface-hover border border-transparent'
-                }`}
-              >
-                <TabIcon size={15} className="flex-shrink-0" />
-                <span>{label}</span>
-              </button>
-            )
-          })}
+        <div className="relative w-full">
+          {canScrollLeft && (
+            <button 
+              type="button"
+              onClick={() => scrollTabs('left')}
+              className="absolute -left-2 sm:-left-3 top-1/2 -translate-y-1/2 z-10 w-7 h-7 flex items-center justify-center rounded-full bg-surface border border-border-strong shadow-md text-text-secondary hover:text-primary transition-all hover:scale-110"
+              title="Scroll left"
+            >
+              <ChevronLeft size={16} />
+            </button>
+          )}
+
+          <div 
+            ref={tabsRef}
+            className={`flex gap-2 sm:gap-4 md:gap-6 border-b border-border-strong overflow-x-auto scrollbar-none w-full pb-1 select-none ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+          >
+            <button 
+              onClick={() => setActiveMode('atomic')}
+              className={`pb-2.5 px-1 font-label-md text-label-md transition-all flex items-center gap-2 whitespace-nowrap ${
+                activeMode === 'atomic' 
+                  ? 'text-primary border-b-2 border-primary font-bold' 
+                  : 'text-text-secondary hover:text-on-surface'
+              }`}
+            >
+              <Crosshair size={16} />
+              Atomic Strikes & Payloads
+            </button>
+            
+            <button 
+              onClick={() => setActiveMode('waf_sandbox')}
+              className={`pb-2.5 px-1 font-label-md text-label-md transition-all flex items-center gap-2 whitespace-nowrap ${
+                activeMode === 'waf_sandbox' 
+                  ? 'text-primary border-b-2 border-primary font-bold' 
+                  : 'text-text-secondary hover:text-on-surface'
+              }`}
+            >
+              <Sliders size={16} />
+              WAF Defense Policy Switchboard
+            </button>
+
+            <button 
+              onClick={() => setActiveMode('live_fuzzer')}
+              className={`pb-2.5 px-1 font-label-md text-label-md transition-all flex items-center gap-2 whitespace-nowrap ${
+                activeMode === 'live_fuzzer' 
+                  ? 'text-primary border-b-2 border-primary font-bold' 
+                  : 'text-text-secondary hover:text-on-surface'
+              }`}
+            >
+              <Globe size={16} />
+              Live Target Fuzzer
+            </button>
+
+            <button 
+              onClick={() => setActiveMode('caldera')}
+              className={`pb-2.5 px-1 font-label-md text-label-md transition-all flex items-center gap-2 whitespace-nowrap ${
+                activeMode === 'caldera' 
+                  ? 'text-primary border-b-2 border-primary font-bold' 
+                  : 'text-text-secondary hover:text-on-surface'
+              }`}
+            >
+              <Swords size={16} />
+              Adversary Campaigns (MITRE Caldera)
+            </button>
+
+            <button 
+              onClick={() => setActiveMode('seclists')}
+              className={`pb-2.5 px-1 font-label-md text-label-md transition-all flex items-center gap-2 whitespace-nowrap ${
+                activeMode === 'seclists' 
+                  ? 'text-primary border-b-2 border-primary font-bold' 
+                  : 'text-text-secondary hover:text-on-surface'
+              }`}
+            >
+              <Database size={16} />
+              Sensitive Path Fuzzer (SecLists)
+            </button>
+          </div>
+
+          {canScrollRight && (
+            <button 
+              type="button"
+              onClick={() => scrollTabs('right')}
+              className="absolute -right-2 sm:-right-3 top-1/2 -translate-y-1/2 z-10 w-7 h-7 flex items-center justify-center rounded-full bg-surface border border-border-strong shadow-md text-text-secondary hover:text-primary transition-all hover:scale-110"
+              title="Scroll right"
+            >
+              <ChevronRight size={16} />
+            </button>
+          )}
         </div>
 
         {/* ================= MODE 1: ATOMIC STRIKES ================= */}
@@ -546,9 +609,8 @@ export default function PurpleTeamArenaPage() {
                 {/* PayloadsAllTheThings Presets */}
                 {activeScenario?.payload_variants && activeScenario.payload_variants.length > 0 && (
                   <div>
-                    <span className="font-label-md text-label-md text-text-secondary flex items-center gap-1.5 mb-1.5">
-                      <Lightbulb size={14} className="text-primary flex-shrink-0" />
-                      Preset Payloads (Click to load):
+                    <span className="font-label-md text-label-md text-text-secondary block mb-1.5">
+                      💡 Preset Payloads (Click to load):
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {activeScenario.payload_variants.map((variant, idx) => (
@@ -694,8 +756,8 @@ export default function PurpleTeamArenaPage() {
                           </span>
                         </div>
                       </div>
-                      <span className="font-mono text-xs font-bold text-primary bg-accent-soft px-2.5 py-1 rounded inline-flex items-center gap-1">
-                        <Zap size={12} /> {strikeResult.blue_team.latency_ms} ms
+                      <span className="font-mono text-xs font-bold text-primary bg-accent-soft px-2.5 py-1 rounded">
+                        ⚡ {strikeResult.blue_team.latency_ms} ms
                       </span>
                     </div>
 
@@ -874,8 +936,8 @@ export default function PurpleTeamArenaPage() {
                   </div>
 
                   <div className="text-right">
-                    <span className="px-2.5 py-1 rounded bg-success-defensive/10 text-success-defensive border border-success-defensive/20 text-xs font-semibold inline-flex items-center gap-1.5">
-                      <ShieldCheck size={14} /> WAF Interceptor Ready
+                    <span className="px-2.5 py-1 rounded bg-success-defensive/10 text-success-defensive border border-success-defensive/20 text-xs font-semibold">
+                      🛡️ WAF Interceptor Ready
                     </span>
                   </div>
                 </div>
@@ -909,31 +971,31 @@ export default function PurpleTeamArenaPage() {
             </div>
 
             {seclistsResults.length > 0 ? (
-              <div className="overflow-x-auto -mx-2 px-2">
-                <table className="w-full min-w-[820px] text-left text-xs border-collapse">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="border-b border-outline-variant text-text-muted uppercase text-[10px] tracking-wider">
-                      <th className="py-3 pl-2 pr-3 whitespace-nowrap font-semibold">Probed Path</th>
-                      <th className="py-3 px-3 whitespace-nowrap font-semibold">Artifact Category</th>
-                      <th className="py-3 px-3 whitespace-nowrap font-semibold">Risk Rating</th>
-                      <th className="py-3 px-3 whitespace-nowrap font-semibold">Defense Status</th>
-                      <th className="py-3 pl-3 pr-2 whitespace-nowrap font-semibold">Inspection Description</th>
+                      <th className="pb-2.5">Probed Path</th>
+                      <th className="pb-2.5">Artifact Category</th>
+                      <th className="pb-2.5">Risk Rating</th>
+                      <th className="pb-2.5">Defense Status</th>
+                      <th className="pb-2.5">Inspection Description</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-outline-variant">
                     {seclistsResults.map((p, idx) => (
                       <tr key={idx} className="hover:bg-surface-container-high transition-colors">
-                        <td className="py-3.5 pl-2 pr-3 font-mono text-primary font-semibold whitespace-nowrap align-middle">{p.path}</td>
-                        <td className="py-3.5 px-3 text-text-secondary whitespace-nowrap align-middle">{p.type}</td>
-                        <td className="py-3.5 px-3 whitespace-nowrap align-middle">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold ${
+                        <td className="py-2.5 font-mono text-primary font-semibold">{p.path}</td>
+                        <td className="py-2.5 text-text-secondary">{p.type}</td>
+                        <td className="py-2.5">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                             p.risk === 'CRITICAL' ? 'bg-error-container text-danger-offensive' : (p.risk === 'HIGH' ? 'bg-error-container/40 text-danger-offensive' : 'bg-accent-soft text-primary')
                           }`}>
                             {p.risk}
                           </span>
                         </td>
-                        <td className="py-3.5 px-3 font-mono text-success-defensive whitespace-nowrap align-middle">{p.status}</td>
-                        <td className="py-3.5 pl-3 pr-2 text-text-muted align-middle">{p.description}</td>
+                        <td className="py-2.5 font-mono text-success-defensive">{p.status}</td>
+                        <td className="py-2.5 text-text-muted">{p.description}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -965,11 +1027,11 @@ export default function PurpleTeamArenaPage() {
             {terminalLogs.length > 0 ? (
               terminalLogs.map((log, idx) => {
                 let colorClass = "text-on-surface"
-                if (log.includes("[RED TEAM]") || log.includes("DEFENSE BYPASS")) colorClass = "text-danger-offensive font-semibold"
-                else if (log.includes("[BLUE TEAM]")) colorClass = "text-primary font-semibold"
-                else if (log.includes("[PURPLE TEAM]")) colorClass = "text-primary font-bold"
-                else if (log.includes("[TELEMETRY]") || log.includes("[METHOD]")) colorClass = "text-success-defensive"
-                else if (log.includes("[SECLISTS]") || log.includes("[MITRE CALDERA]") || log.includes("[DEFENSE]") || log.includes("[SCAN COMPLETE]")) colorClass = "text-on-surface font-semibold"
+                if (log.includes("🔴")) colorClass = "text-danger-offensive font-semibold"
+                else if (log.includes("🔵")) colorClass = "text-primary font-semibold"
+                else if (log.includes("✨")) colorClass = "text-primary font-bold"
+                else if (log.includes("⚡")) colorClass = "text-success-defensive"
+                else if (log.includes("🔍") || log.includes("⚔️")) colorClass = "text-on-surface font-semibold"
                 return (
                   <div key={idx} className={`${colorClass} leading-relaxed font-mono`}>
                     {log}
@@ -995,34 +1057,30 @@ export default function PurpleTeamArenaPage() {
               <span className="text-xs text-text-muted">{history.length} logged runs</span>
             </div>
 
-            <div className="overflow-x-auto -mx-2 px-2">
-              <table className="w-full min-w-[980px] text-left text-xs border-collapse">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-outline-variant text-text-muted uppercase text-[10px] tracking-wider">
-                    <th className="py-3 pl-2 pr-3 whitespace-nowrap font-semibold">Strike ID</th>
-                    <th className="py-3 px-3 whitespace-nowrap font-semibold">Scenario / Technique</th>
-                    <th className="py-3 px-3 whitespace-nowrap font-semibold">Source Repo</th>
-                    <th className="py-3 px-3 whitespace-nowrap font-semibold">Target</th>
-                    <th className="py-3 px-3 whitespace-nowrap font-semibold">Injected Payload</th>
-                    <th className="py-3 px-3 whitespace-nowrap font-semibold text-right">Latency</th>
-                    <th className="py-3 pl-3 pr-2 whitespace-nowrap font-semibold">Defense Verdict</th>
+                    <th className="pb-2.5">Strike ID</th>
+                    <th className="pb-2.5">Scenario / Technique</th>
+                    <th className="pb-2.5">Source Repo</th>
+                    <th className="pb-2.5">Target</th>
+                    <th className="pb-2.5">Injected Payload</th>
+                    <th className="pb-2.5">Latency</th>
+                    <th className="pb-2.5">Defense Verdict</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant">
                   {history.slice(0, 5).map((item, idx) => (
                     <tr key={idx} className="hover:bg-surface-container-high transition-colors">
-                      <td className="py-3.5 pl-2 pr-3 font-mono text-text-secondary whitespace-nowrap align-middle">{item.strike_id}</td>
-                      <td className="py-3.5 px-3 font-medium text-on-surface min-w-[180px] max-w-[240px] align-middle">{item.title}</td>
-                      <td className="py-3.5 px-3 font-mono text-primary min-w-[150px] max-w-[200px] align-middle">{item.source_repo || 'PayloadsAllTheThings'}</td>
-                      <td className="py-3.5 px-3 font-mono text-text-muted max-w-[220px] truncate align-middle" title={item.red_team.target_endpoint}>
-                        {item.red_team.target_endpoint}
-                      </td>
-                      <td className="py-3.5 px-3 font-mono text-danger-offensive max-w-[240px] truncate align-middle" title={item.red_team.injected_payload}>
-                        {item.red_team.injected_payload}
-                      </td>
-                      <td className="py-3.5 px-3 font-mono text-primary font-bold whitespace-nowrap text-right align-middle">{item.blue_team.latency_ms} ms</td>
-                      <td className="py-3.5 pl-3 pr-2 whitespace-nowrap align-middle">
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-success-defensive/10 text-success-defensive border border-success-defensive/20 font-semibold text-[11px] whitespace-nowrap">
+                      <td className="py-2.5 font-mono text-text-secondary">{item.strike_id}</td>
+                      <td className="py-2.5 font-medium text-on-surface">{item.title}</td>
+                      <td className="py-2.5 font-mono text-primary">{item.source_repo || 'PayloadsAllTheThings'}</td>
+                      <td className="py-2.5 font-mono text-text-muted">{item.red_team.target_endpoint}</td>
+                      <td className="py-2.5 font-mono text-danger-offensive max-w-xs truncate">{item.red_team.injected_payload}</td>
+                      <td className="py-2.5 font-mono text-primary font-bold">{item.blue_team.latency_ms} ms</td>
+                      <td className="py-2.5">
+                        <span className="px-2 py-0.5 rounded bg-success-defensive/10 text-success-defensive border border-success-defensive/20 font-semibold text-[11px]">
                           {item.blue_team.defense_status}
                         </span>
                       </td>
@@ -1123,14 +1181,12 @@ export default function PurpleTeamArenaPage() {
                     </label>
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {[
-                        { key: 'sqli', label: 'SQL Injection (SQLi)', Icon: Database },
-                        { key: 'xss', label: 'Cross-Site Scripting (XSS)', Icon: Zap },
-                        { key: 'ssrf', label: 'SSRF Cloud Metadata', Icon: Cloud },
-                        { key: 'path_traversal', label: 'Path Traversal', Icon: FolderOpen },
-                        { key: 'seclists', label: 'SecLists Sensitive Files', Icon: FileCode }
-                      ].map(vec => {
-                        const VecIcon = vec.Icon
-                        return (
+                        { key: 'sqli', label: 'SQL Injection (SQLi)', icon: '💉' },
+                        { key: 'xss', label: 'Cross-Site Scripting (XSS)', icon: '⚡' },
+                        { key: 'ssrf', label: 'SSRF Cloud Metadata', icon: '☁️' },
+                        { key: 'path_traversal', label: 'Path Traversal', icon: '📁' },
+                        { key: 'seclists', label: 'SecLists Sensitive Files', icon: '🗃️' }
+                      ].map(vec => (
                         <button
                           key={vec.key}
                           type="button"
@@ -1142,15 +1198,14 @@ export default function PurpleTeamArenaPage() {
                           }`}
                         >
                           <span className="flex items-center gap-1.5">
-                            <VecIcon size={14} className="flex-shrink-0" />
+                            <span>{vec.icon}</span>
                             <span>{vec.label}</span>
                           </span>
                           {liveVectors.includes(vec.key) && (
                             <Check size={14} className="text-primary flex-shrink-0" />
                           )}
                         </button>
-                        )
-                      })}
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -1240,33 +1295,33 @@ export default function PurpleTeamArenaPage() {
                 </div>
 
                 {/* Probes Results Table */}
-                <div className="overflow-x-auto -mx-2 px-2">
-                  <table className="w-full min-w-[960px] text-left text-xs border-collapse">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="text-text-secondary border-b border-outline-variant text-[11px] uppercase tracking-wider">
-                        <th className="py-3 pl-2 pr-3 whitespace-nowrap font-semibold">Attack Vector</th>
-                        <th className="py-3 px-3 whitespace-nowrap font-semibold">Method</th>
-                        <th className="py-3 px-3 whitespace-nowrap font-semibold">Injected Payload</th>
-                        <th className="py-3 px-3 whitespace-nowrap font-semibold">Status Code</th>
-                        <th className="py-3 px-3 whitespace-nowrap font-semibold text-right">Latency</th>
-                        <th className="py-3 px-3 whitespace-nowrap font-semibold">WAF / Defense Result</th>
-                        <th className="py-3 pl-3 pr-2 whitespace-nowrap font-semibold text-right">Action</th>
+                      <tr className="text-text-secondary border-b border-outline-variant">
+                        <th className="pb-2.5">Attack Vector</th>
+                        <th className="pb-2.5">Method</th>
+                        <th className="pb-2.5">Injected Payload</th>
+                        <th className="pb-2.5">Status Code</th>
+                        <th className="pb-2.5">Latency</th>
+                        <th className="pb-2.5">WAF / Defense Result</th>
+                        <th className="pb-2.5 text-right">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-outline-variant">
                       {liveScanResult.probes.map((probe, idx) => (
                         <tr key={idx} className="hover:bg-surface-container transition-colors">
-                          <td className="py-3.5 pl-2 pr-3 font-semibold text-on-surface whitespace-nowrap align-middle">
+                          <td className="py-3 font-semibold text-on-surface">
                             {probe.name}
                           </td>
-                          <td className="py-3.5 px-3 font-mono font-bold text-text-secondary whitespace-nowrap align-middle">
+                          <td className="py-3 font-mono font-bold text-text-secondary">
                             {probe.method}
                           </td>
-                          <td className="py-3.5 px-3 font-mono text-text-muted max-w-[260px] truncate align-middle" title={probe.payload}>
+                          <td className="py-3 font-mono text-text-muted max-w-xs truncate" title={probe.payload}>
                             {probe.payload}
                           </td>
-                          <td className="py-3.5 px-3 whitespace-nowrap align-middle">
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded font-mono font-bold text-[11px] whitespace-nowrap ${
+                          <td className="py-3">
+                            <span className={`px-2 py-0.5 rounded font-mono font-bold text-[11px] ${
                               probe.status_code === 200 
                                 ? 'bg-surface-container-high text-on-surface'
                                 : probe.status_code === 403 || probe.status_code === 406
@@ -1278,25 +1333,25 @@ export default function PurpleTeamArenaPage() {
                               {probe.status_code ? `HTTP ${probe.status_code}` : 'TIMEOUT'}
                             </span>
                           </td>
-                          <td className="py-3.5 px-3 font-mono text-primary font-bold whitespace-nowrap text-right align-middle">
+                          <td className="py-3 font-mono text-primary font-bold">
                             {probe.latency_ms} ms
                           </td>
-                          <td className="py-3.5 px-3 whitespace-nowrap align-middle">
+                          <td className="py-3">
                             {probe.waf_blocked ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-success-defensive/10 text-success-defensive border border-success-defensive/20 font-semibold text-[11px] whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded bg-success-defensive/10 text-success-defensive border border-success-defensive/20 font-semibold text-[11px] flex items-center gap-1 w-fit">
                                 <ShieldCheck size={12} /> WAF Blocked
                               </span>
                             ) : probe.vulnerable ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-error-container text-danger-offensive border border-danger-offensive/20 font-semibold text-[11px] whitespace-nowrap animate-pulse">
+                              <span className="px-2 py-0.5 rounded bg-error-container text-danger-offensive border border-danger-offensive/20 font-semibold text-[11px] flex items-center gap-1 w-fit animate-pulse">
                                 <AlertCircle size={12} /> Vulnerable ({probe.status_label})
                               </span>
                             ) : (
-                              <span className="inline-flex items-center px-2.5 py-0.5 rounded bg-surface-container text-text-secondary text-[11px] whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded bg-surface-container text-text-secondary text-[11px]">
                                 {probe.status_label}
                               </span>
                             )}
                           </td>
-                          <td className="py-3.5 pl-3 pr-2 text-right whitespace-nowrap align-middle">
+                          <td className="py-3 text-right">
                             <button
                               onClick={() => handleOpenLiveFindingPatch({
                                 vector: probe.name,
@@ -1305,7 +1360,7 @@ export default function PurpleTeamArenaPage() {
                                 payload: probe.payload,
                                 evidence: probe.status_label
                               })}
-                              className="px-2.5 py-1 rounded bg-primary text-on-primary hover:bg-primary-container font-semibold text-[11px] inline-flex items-center gap-1 shadow-sm transition-colors whitespace-nowrap"
+                              className="px-2.5 py-1 rounded bg-primary text-on-primary hover:bg-primary-container font-semibold text-[11px] inline-flex items-center gap-1 shadow-sm transition-colors"
                             >
                               <Sparkles size={11} /> AI Patch
                             </button>
@@ -1350,7 +1405,7 @@ export default function PurpleTeamArenaPage() {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="font-bold text-danger-offensive flex items-center gap-1.5">
-                    <Crosshair size={14} /> Raw Injected Request (Client / Adversary)
+                    🔴 Raw Injected Request (Client / Adversary)
                   </span>
                   <button 
                     onClick={() => handleCopyPacket(strikeResult.red_team.raw_packet)}
@@ -1368,7 +1423,7 @@ export default function PurpleTeamArenaPage() {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="font-bold text-success-defensive flex items-center gap-1.5">
-                    <ShieldCheck size={14} /> Raw Defensive Response (WAF / Server Interceptor)
+                    🔵 Raw Defensive Response (WAF / Server Interceptor)
                   </span>
                   <button 
                     onClick={() => handleCopyPacket(strikeResult.blue_team.raw_packet)}
