@@ -451,6 +451,50 @@ export default function ScansPage() {
               </div>
 
               <div className="flex flex-col gap-4">
+                {/* Zero-Hour First-Seen Timeline */}
+                {footprintResult.footprint?.first_seen && (
+                  <div className="border border-outline-variant rounded-xl overflow-hidden bg-surface-container-lowest p-3.5 space-y-2.5 text-[11px]">
+                    <div className="flex items-center justify-between border-b border-outline-variant pb-2">
+                      <span className="font-bold text-xs text-on-surface">Zero-Hour First-Seen Timeline (RDAP, CT Logs, Passive DNS &amp; URLhaus)</span>
+                      {footprintResult.footprint.first_seen.domain_age_hours !== null && footprintResult.footprint.first_seen.domain_age_hours < 24 && (
+                        <span className="px-2 py-0.5 rounded bg-error-container text-danger-offensive text-[10px] font-bold">
+                          NEW DOMAIN ({footprintResult.footprint.first_seen.domain_age_hours}h old)
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                      <div>
+                        <span className="text-[10px] text-text-muted block">Registered On</span>
+                        <span className="font-mono font-semibold text-on-surface">{footprintResult.footprint.first_seen.registered_on?.slice(0, 10) || 'Redacted / N/A'}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-text-muted block">Domain Age</span>
+                        <span className="font-mono font-semibold text-on-surface">
+                          {footprintResult.footprint.first_seen.domain_age_hours !== null && footprintResult.footprint.first_seen.domain_age_hours !== undefined
+                            ? (footprintResult.footprint.first_seen.domain_age_hours < 48
+                                ? `${footprintResult.footprint.first_seen.domain_age_hours} hrs`
+                                : `${Math.round(footprintResult.footprint.first_seen.domain_age_hours / 24)} days`)
+                            : 'Unknown'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-text-muted block">Earliest CT Cert</span>
+                        <span className="font-mono font-semibold text-on-surface">{footprintResult.footprint.first_seen.first_cert_on?.slice(0, 10) || 'None'}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-text-muted block">Passive DNS First-Seen</span>
+                        <span className="font-mono font-semibold text-on-surface">{footprintResult.footprint.first_seen.last_passive_dns_on?.slice(0, 10) || 'None'}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-text-muted block">URLhaus Feed</span>
+                        <span className={`font-bold ${footprintResult.footprint.first_seen.in_urlhaus ? 'text-danger-offensive' : 'text-success-defensive'}`}>
+                          {footprintResult.footprint.first_seen.in_urlhaus ? 'FLAGGED' : 'Clean'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* Network Infrastructure, ASN & Tech Stack */}
                 <div className="border border-outline-variant rounded-xl overflow-hidden bg-surface-container-lowest p-3.5 space-y-3 text-[11px]">
                   <div className="font-bold text-xs text-on-surface border-b border-outline-variant pb-2">

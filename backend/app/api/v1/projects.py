@@ -1369,6 +1369,22 @@ def _execute_osint_recon(raw_url: str, project: Optional[Project], db: Session, 
         with ThreadPoolExecutor(max_workers=5) as pp:
             intel["probe_statuses"] = list(pp.map(check_p, probe_paths))
 
+        # Zero-Hour First-Seen Timeline (RDAP age, CT earliest cert, CIRCL Passive DNS, URLhaus)
+        try:
+            from app.services.zero_hour_phishing import get_or_enrich_domain_footprint, is_public_routable_host
+            tenant_val = project.workspace_id if project else "default-tenant"
+            if root_domain and is_public_routable_host(hostname):
+                fp = get_or_enrich_domain_footprint(root_domain, tenant_val, db)
+                intel["first_seen"] = {
+                    "registered_on": fp.registered_on,
+                    "domain_age_hours": fp.domain_age_hours,
+                    "first_cert_on": fp.first_cert_on,
+                    "last_passive_dns_on": fp.last_passive_dns_on,
+                    "in_urlhaus": fp.in_urlhaus,
+                }
+        except Exception:
+            pass
+
         return intel
 
     def fetch_whois():

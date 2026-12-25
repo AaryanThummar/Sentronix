@@ -204,6 +204,15 @@ async def check_url(payload: dict, db: Session = Depends(get_db), x_tenant_id: O
         risk_score += 60
         threat_reasons.append("URL contains '@' credential confusion delimiter routing to secondary host.")
 
+    # Fuse with Zero-Hour Lexical & First-Seen Domain Footprint (RDAP age, CT cert, Passive DNS, URLhaus)
+    from app.services.zero_hour_phishing import evaluate_zero_hour_url
+    enrich_flag = bool(payload.get("enrich", True))
+    zh = evaluate_zero_hour_url(url, tenant_id=tenant, db=db, enrich=enrich_flag)
+    for rsn in zh["reasons"]:
+        if rsn not in threat_reasons:
+            threat_reasons.append(rsn)
+    risk_score = max(risk_score, zh["risk_score"])
+
     # Determine Severity
     if risk_score >= 50:
         is_phishing = True
@@ -216,30 +225,70 @@ async def check_url(payload: dict, db: Session = Depends(get_db), x_tenant_id: O
     # Log to Unified Findings if malicious
     if is_phishing:
         try:
+            age_note = (
+                f" [NEW DOMAIN: {zh['footprint']['domain_age_hours']:.1f}h old]"
+                if zh["footprint"].get("domain_age_hours") is not None and zh["footprint"]["domain_age_hours"] < 24
+                else ""
+            )
             finding = UnifiedFinding(
                 scan_id="v3-phishing-url-scan",
                 tenant_id=tenant,
                 pillar="File & Data Defense",
                 tool_used="Phishing Intelligence Engine",
-                vulnerability_title=f"Phishing Link Intercepted: {url[:80]}",
+                vulnerability_title=f"Phishing Link Intercepted{age_note}: {url[:80]}",
                 severity="HIGH" if risk_score < 75 else "CRITICAL",
                 cwe_id="CWE-1021", # Improper Restriction of Rendered UI / Deceptive Links
                 location=url[:255],
-                description=f"Automated browser defense intercepted a deceptive phishing URL. Risk Score: {min(risk_score, 100)}/100. Reasons: {'; '.join(threat_reasons)}"
+                description=f"Automated defense intercepted a deceptive/zero-hour phishing URL. Risk Score: {min(risk_score, 100)}/100 (Lexical: {zh['lexical_score']}). Reasons: {'; '.join(threat_reasons)}"
             )
             db.add(finding)
             db.commit()
-        except Exception as e:
+        except Exception:
             db.rollback()
-            # Non-blocking if table not initialized yet in standalone test
-            pass
 
     return {
         "url": url,
         "is_phishing": is_phishing,
         "risk_score": min(risk_score, 100),
         "category": category,
-        "reasons": threat_reasons if threat_reasons else ["No known malicious patterns identified."]
+        "reasons": threat_reasons if threat_reasons else ["No known malicious patterns identified."],
+        "lexical_score": zh["lexical_score"],
+        "lexical_latency_ms": zh["lexical_latency_ms"],
+        "lexical_features": zh["lexical_features"],
+        "domain": zh["domain"],
+        "domain_age_hours": zh["footprint"].get("domain_age_hours"),
+        "registered_on": zh["footprint"].get("registered_on"),
+        "first_cert_on": zh["footprint"].get("first_cert_on"),
+        "last_passive_dns_on": zh["footprint"].get("last_passive_dns_on"),
+        "in_urlhaus": zh["footprint"].get("in_urlhaus", False),
+        "footprint": zh["footprint"],
+    }
+
+
+@router.get("/domain-info")
+def get_domain_info(
+    domain: str,
+    refresh: bool = False,
+    db: Session = Depends(get_db),
+    x_tenant_id: Optional[str] = Header(None),
+):
+    """Return cached or freshly enriched RDAP age, earliest CT cert, Passive DNS first-seen, and URLhaus status."""
+    from app.services.zero_hour_phishing import extract_root_domain, get_or_enrich_domain_footprint
+    tenant = x_tenant_id or "default-tenant"
+    root = extract_root_domain(domain)
+    if not root:
+        raise HTTPException(status_code=400, detail="Valid domain is required")
+    fp = get_or_enrich_domain_footprint(root, tenant, db, force_refresh=refresh)
+    return {
+        "domain": fp.domain_name,
+        "tenant_id": fp.tenant_id,
+        "registered_on": fp.registered_on,
+        "registry_expiry": fp.registry_expiry,
+        "domain_age_hours": fp.domain_age_hours,
+        "first_cert_on": fp.first_cert_on,
+        "last_passive_dns_on": fp.last_passive_dns_on,
+        "in_urlhaus": fp.in_urlhaus,
+        "updated_at": fp.updated_at.isoformat() if fp.updated_at else None,
     }
 
 

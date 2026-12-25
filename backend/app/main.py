@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import engine, Base
 from app.api.v1 import auth, steg, dashboard, defense, app_defense, ai, red_team, reports, projects
-from app.models import user, vulnerability, steg as steg_model, project as project_model
+from app.models import user, vulnerability, steg as steg_model, project as project_model, domain_footprint as domain_footprint_model
 
 # Initialize DB tables (for SQLite ease of use without Alembic initially)
 Base.metadata.create_all(bind=engine)

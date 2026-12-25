@@ -23,6 +23,35 @@ SEVERITY_ORDER = {
     "INFO": 4,
 }
 
+SLA_MAP = {
+    "CRITICAL": ("P0 - Immediate", "24 Hours", "Immediate Patch Required"),
+    "HIGH": ("P1 - Urgent", "7 Days", "Urgent Remediation"),
+    "MEDIUM": ("P2 - Scheduled", "30 Days", "Scheduled Hardening"),
+    "LOW": ("P3 - Low", "90 Days", "Defense-in-Depth"),
+    "INFO": ("P4 - Info", "Next Release", "Informational / Baseline"),
+}
+
+
+def get_owasp_mapping(title: str = "", cwe: str = "", description: str = "") -> str:
+    text = f"{title} {cwe} {description}".lower()
+    if any(k in text for k in ["cwe-89", "sql injection", "sqli", "cwe-78", "command injection", "cwe-79", "xss", "cwe-94", "cwe-95", "eval("]):
+        return "A03:2021 - Injection"
+    if any(k in text for k in ["cwe-22", "path traversal", "cwe-639", "idor", "cwe-352", "csrf", "cwe-942", "cors"]):
+        return "A01:2021 - Broken Access Control"
+    if any(k in text for k in ["cwe-798", "hardcoded", "secret", "jwt", "tls", "ssl", "https", "certificate", "cwe-319", "cwe-327"]):
+        return "A02:2021 - Cryptographic Failures"
+    if any(k in text for k in ["cwe-538", ".git", "cwe-693", "security headers", "hsts", "csp", "x-frame-options", "clickjacking", "cwe-1021", "cwe-200", "banner", "nmap", "port"]):
+        return "A05:2021 - Security Misconfiguration"
+    if any(k in text for k in ["cwe-1395", "trivy", "outdated", "apache", "cve-"]):
+        return "A06:2021 - Vulnerable & Outdated Components"
+    if any(k in text for k in ["auth", "login", "session", "password", "phish"]):
+        return "A07:2021 - Identification & Auth Failures"
+    if any(k in text for k in ["cwe-509", "steg", "trailing", "integrity"]):
+        return "A08:2021 - Software & Data Integrity Failures"
+    if any(k in text for k in ["cwe-918", "ssrf"]):
+        return "A10:2021 - Server-Side Request Forgery"
+    return "A05:2021 - Security Misconfiguration"
+
 
 def normalize_severity(sev: Optional[str]) -> str:
     s = (sev or "INFO").strip().upper()
@@ -599,7 +628,7 @@ def export_report_xlsx(
         )
         raw_findings = res.get("findings", [])
 
-    # Normalize, enrich with detailed issue description + code fix info, and sort CRITICAL -> HIGH -> MEDIUM -> LOW -> INFO
+    # Normalize, enrich with detailed issue description + OWASP + SLA + code fix info, and sort CRITICAL -> LOW -> INFO
     prepared_findings = []
     for idx, f in enumerate(raw_findings):
         sev = normalize_severity(f.get("severity"))
@@ -607,14 +636,23 @@ def export_report_xlsx(
         cwe = f.get("cwe") or f.get("cwe_id") or "CWE-Security"
         loc = f.get("location") or "-"
         raw_desc = f.get("description") or ""
+        pillar = f.get("pillar") or "Application & Code-Level Defense"
+        tool = f.get("tool") or f.get("tool_used") or "SentroniX Engine"
         detailed_desc = get_detailed_issue_description(title, cwe, raw_desc, loc)
         fix = get_remediation_info(title, cwe, raw_desc, f.get("remediation") or f.get("ai_remediation_patch") or f.get("fix"))
+        owasp = get_owasp_mapping(title, cwe, raw_desc)
+        prio_code, sla_target, prio_label = SLA_MAP.get(sev, SLA_MAP["INFO"])
         prepared_findings.append({
             "id": str(f.get("id") or f"VULN-{idx + 1}"),
             "severity": sev,
+            "priority": f"{prio_code} ({sla_target})",
+            "prio_label": prio_label,
+            "sla_target": sla_target,
+            "pillar": pillar,
             "title": title,
-            "tool": f.get("tool") or f.get("tool_used") or "SentroniX Engine",
+            "tool": tool,
             "cwe": cwe,
+            "owasp": owasp,
             "location": loc,
             "description": detailed_desc,
             "remediation": fix,
@@ -824,8 +862,8 @@ def export_report_xlsx(
     ws_find.views.sheetView[0].showGridLines = True
     ws_find.freeze_panes = "A3"
 
-    ws_find.merge_cells("A1:H1")
-    ws_find["A1"] = f"VULNERABILITY INVENTORY & CODE FIX GUIDE — {payload.project_name or 'Workspace'} ({(payload.scope or 'ALL').upper()})"
+    ws_find.merge_cells("A1:K1")
+    ws_find["A1"] = f"STRUCTURED VULNERABILITY INVENTORY & CODE FIX GUIDE — {payload.project_name or 'Workspace'} ({(payload.scope or 'ALL').upper()})"
     ws_find["A1"].font = Font(name="Calibri", size=13, bold=True, color="FFFFFF")
     ws_find["A1"].fill = HEADER_FILL
     ws_find["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
@@ -834,23 +872,26 @@ def export_report_xlsx(
     find_headers = [
         "ID",
         "Severity",
+        "Priority & SLA",
+        "Pillar / Domain",
         "Vulnerability Title",
         "Tool / Engine",
-        "CWE / OWASP",
+        "CWE",
+        "OWASP Top 10 (2021)",
         "Location / Vector",
-        "Detailed Issue Description (What is the Issue)",
+        "Detailed Issue & Technical Impact",
         "What to Change in Code / Config (Fix Guide)",
     ]
-    ws_find.row_dimensions[2].height = 26
+    ws_find.row_dimensions[2].height = 28
     for c_idx, h in enumerate(find_headers, start=1):
         cell = ws_find.cell(row=2, column=c_idx, value=h)
         cell.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
         cell.fill = SUBHEADER_FILL
         cell.border = BORDER
-        cell.alignment = Alignment(horizontal="center" if c_idx in [1, 2, 5] else "left", vertical="center", wrap_text=True)
+        cell.alignment = Alignment(horizontal="center" if c_idx in [1, 2, 3, 7] else "left", vertical="center", wrap_text=True)
 
     if not prepared_findings:
-        ws_find.merge_cells("A3:H3")
+        ws_find.merge_cells("A3:K3")
         ws_find["A3"] = "No active vulnerabilities detected for this project / live link. Security posture verified clean."
         ws_find["A3"].font = Font(name="Calibri", size=10, bold=True, color="065F46")
         ws_find["A3"].fill = PatternFill("solid", fgColor="ECFDF5")
@@ -863,35 +904,38 @@ def export_report_xlsx(
             vals = [
                 item["id"],
                 sev,
+                item["priority"],
+                item["pillar"],
                 item["title"],
                 item["tool"],
                 item["cwe"],
+                item["owasp"],
                 item["location"],
                 item["description"],
                 item["remediation"],
             ]
-            ws_find.row_dimensions[idx].height = estimate_row_height([(item["title"], 32), (item["description"], 52), (item["remediation"], 58)])
+            ws_find.row_dimensions[idx].height = estimate_row_height([(item["title"], 30), (item["description"], 50), (item["remediation"], 56)])
             for c_idx, val in enumerate(vals, start=1):
                 cell = ws_find.cell(row=idx, column=c_idx, value=val)
                 cell.border = BORDER
                 cell.alignment = Alignment(
-                    horizontal="center" if c_idx in [1, 2, 5] else "left",
+                    horizontal="center" if c_idx in [1, 2, 3, 7] else "left",
                     vertical="top",
                     wrap_text=True,
                 )
                 if c_idx == 2:
                     cell.fill = badge_fill
                     cell.font = badge_font
-                elif c_idx == 8:
+                elif c_idx == 11:
                     cell.fill = PatternFill("solid", fgColor="F0FDF4")
                     cell.font = Font(name="Calibri", size=10, color="14532D")
                 else:
                     cell.fill = row_fill if idx % 2 == 1 else ALT_ROW_FILL
-                    cell.font = Font(name="Calibri", size=10, bold=(c_idx == 3), color="0F172A")
+                    cell.font = Font(name="Calibri", size=10, bold=(c_idx == 5), color="0F172A")
 
-        ws_find.auto_filter.ref = f"A2:H{2 + len(prepared_findings)}"
+        ws_find.auto_filter.ref = f"A2:K{2 + len(prepared_findings)}"
 
-    find_widths = [12, 13, 32, 20, 14, 26, 52, 58]
+    find_widths = [12, 13, 20, 24, 30, 20, 14, 28, 26, 50, 56]
     for idx, w in enumerate(find_widths, start=1):
         ws_find.column_dimensions[get_column_letter(idx)].width = w
 
@@ -1048,6 +1092,111 @@ def export_report_xlsx(
 
     for idx, w in enumerate([26, 13, 40, 48, 50], start=1):
         ws_links.column_dimensions[get_column_letter(idx)].width = w
+
+    # ---------------- SHEET 5: Remediation Roadmap & Compliance ----------------
+    ws_road = wb.create_sheet(title="Remediation Roadmap")
+    ws_road.views.sheetView[0].showGridLines = True
+    ws_road.freeze_panes = "A3"
+
+    ws_road.merge_cells("A1:F1")
+    ws_road["A1"] = f"PHASED REMEDIATION ROADMAP & COMPLIANCE MAPPING — {payload.project_name or 'Workspace'}"
+    ws_road["A1"].font = Font(name="Calibri", size=13, bold=True, color="FFFFFF")
+    ws_road["A1"].fill = HEADER_FILL
+    ws_road["A1"].alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws_road.row_dimensions[1].height = 28
+
+    road_headers = ["Phase & SLA Window", "Severity", "Finding / Target", "OWASP Top 10 / CWE", "Required Engineering Action", "Verification Criteria"]
+    ws_road.row_dimensions[2].height = 24
+    for c_idx, h in enumerate(road_headers, start=1):
+        cell = ws_road.cell(row=2, column=c_idx, value=h)
+        cell.font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+        cell.fill = SUBHEADER_FILL
+        cell.border = BORDER
+        cell.alignment = Alignment(horizontal="center" if c_idx == 2 else "left", vertical="center", wrap_text=True)
+
+    if not prepared_findings:
+        ws_road.merge_cells("A3:F3")
+        ws_road["A3"] = "No remediation tasks required. Target passed all active security checks."
+        ws_road["A3"].font = Font(name="Calibri", size=10, bold=True, color="065F46")
+        ws_road["A3"].fill = PatternFill("solid", fgColor="ECFDF5")
+        ws_road["A3"].alignment = Alignment(horizontal="center", vertical="center")
+        ws_road.row_dimensions[3].height = 26
+        next_row = 5
+    else:
+        for idx, item in enumerate(prepared_findings, start=3):
+            sev = item["severity"]
+            badge_fill, badge_font, row_fill = SEV_STYLES.get(sev, SEV_STYLES["INFO"])
+            phase_str = f"{item['priority']}\n{item['prio_label']}"
+            target_str = f"{item['title']}\nTarget: {item['location']}"
+            std_str = f"{item['owasp']}\n{item['cwe']}"
+            verify_str = f"Re-run {item['tool']} and confirm 0 detections at {item['location']}."
+            vals = [phase_str, sev, target_str, std_str, item["remediation"], verify_str]
+            ws_road.row_dimensions[idx].height = estimate_row_height([(target_str, 34), (item["remediation"], 48), (verify_str, 28)])
+            for c_idx, val in enumerate(vals, start=1):
+                cell = ws_road.cell(row=idx, column=c_idx, value=val)
+                cell.border = BORDER
+                cell.alignment = Alignment(horizontal="center" if c_idx == 2 else "left", vertical="top", wrap_text=True)
+                if c_idx == 2:
+                    cell.fill = badge_fill
+                    cell.font = badge_font
+                elif c_idx == 5:
+                    cell.fill = PatternFill("solid", fgColor="F0FDF4")
+                    cell.font = Font(name="Calibri", size=9.5, color="14532D")
+                else:
+                    cell.fill = row_fill if idx % 2 == 1 else ALT_ROW_FILL
+                    cell.font = Font(name="Calibri", size=9.5, bold=(c_idx == 1), color="0F172A")
+        ws_road.auto_filter.ref = f"A2:F{2 + len(prepared_findings)}"
+        next_row = 4 + len(prepared_findings)
+
+    # OWASP Top 10 & Compliance Summary Table at bottom of Sheet 5
+    ws_road.merge_cells(start_row=next_row, start_column=1, end_row=next_row, end_column=6)
+    ws_road.cell(row=next_row, column=1, value="OWASP TOP 10 (2021) & COMPLIANCE FRAMEWORK COVERAGE").font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+    ws_road.cell(row=next_row, column=1).fill = HEADER_FILL
+    ws_road.cell(row=next_row, column=1).alignment = Alignment(horizontal="left", vertical="center", indent=1)
+    ws_road.row_dimensions[next_row].height = 24
+
+    owasp_counts = {}
+    for item in prepared_findings:
+        o = item["owasp"]
+        owasp_counts[o] = owasp_counts.get(o, 0) + 1
+
+    comp_headers = ["OWASP Top 10 (2021) Category", "Mapped Findings", "SOC 2 Control", "ISO 27001:2022", "NIST CSF 2.0", "Compliance Status"]
+    ws_road.row_dimensions[next_row + 1].height = 22
+    for c_idx, h in enumerate(comp_headers, start=1):
+        cell = ws_road.cell(row=next_row + 1, column=c_idx, value=h)
+        cell.font = Font(name="Calibri", size=10, bold=True, color="1E293B")
+        cell.fill = CARD_LABEL_FILL
+        cell.border = BORDER
+        cell.alignment = Alignment(horizontal="center" if c_idx in [2, 6] else "left", vertical="center")
+
+    comp_rows = [
+        ("A01:2021 - Broken Access Control", "CC6.1 / CC6.3", "A.8.3 / A.5.15", "PR.AA-05"),
+        ("A02:2021 - Cryptographic Failures", "CC6.7", "A.8.24", "PR.DS-02"),
+        ("A03:2021 - Injection", "CC7.1 / CC8.1", "A.8.28", "DE.CM-09"),
+        ("A05:2021 - Security Misconfiguration", "CC7.1", "A.8.9", "PR.PS-01"),
+        ("A06:2021 - Vulnerable & Outdated Components", "CC7.1", "A.8.8", "ID.RA-01"),
+        ("A07:2021 - Identification & Auth Failures", "CC6.1 / CC6.2", "A.8.5", "PR.AA-01"),
+        ("A08:2021 - Software & Data Integrity Failures", "CC7.2", "A.8.7", "PR.DS-06"),
+        ("A10:2021 - Server-Side Request Forgery", "CC6.6", "A.8.20", "PR.IR-01"),
+    ]
+    for offset, (cat, soc2, iso, nist) in enumerate(comp_rows):
+        r_idx = next_row + 2 + offset
+        ws_road.row_dimensions[r_idx].height = 21
+        cnt = owasp_counts.get(cat, 0)
+        status_txt = "Action Needed" if cnt > 0 else "Verified Clean"
+        for c_idx, val in enumerate([cat, cnt, soc2, iso, nist, status_txt], start=1):
+            cell = ws_road.cell(row=r_idx, column=c_idx, value=val)
+            cell.border = BORDER
+            cell.alignment = Alignment(horizontal="center" if c_idx in [2, 6] else "left", vertical="center")
+            if c_idx == 6:
+                cell.fill = PatternFill("solid", fgColor="FEE2E2" if cnt > 0 else "ECFDF5")
+                cell.font = Font(name="Calibri", size=10, bold=True, color="991B1B" if cnt > 0 else "065F46")
+            else:
+                cell.fill = ALT_ROW_FILL if r_idx % 2 == 0 else PatternFill("solid", fgColor="FFFFFF")
+                cell.font = Font(name="Calibri", size=10, color="0F172A")
+
+    for idx, w in enumerate([24, 12, 34, 28, 48, 30], start=1):
+        ws_road.column_dimensions[get_column_letter(idx)].width = w
 
     stream = BytesIO()
     wb.save(stream)

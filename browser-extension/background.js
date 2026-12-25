@@ -67,19 +67,25 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       if (data.is_phishing) {
         stats.blockedThreats++;
         chrome.storage.local.set({ stats });
+        const ageTxt = (data.domain_age_hours !== null && data.domain_age_hours !== undefined && data.domain_age_hours < 48)
+          ? ` (New domain: ${data.domain_age_hours}h old)`
+          : "";
         chrome.notifications.create({
           type: "basic",
           iconUrl: "icon.png",
-          title: "⚠️ SENTRONIX: PHISHING THREAT DETECTED",
-          message: `Risk Score: ${data.risk_score}/100\nReasons: ${data.reasons.join(", ")}`,
+          title: `⚠️ SENTRONIX: PHISHING THREAT DETECTED${ageTxt}`,
+          message: `Risk Score: ${data.risk_score}/100 | Lexical: ${data.lexical_score ?? "N/A"}\nReasons: ${data.reasons.join(", ")}`,
           priority: 2
         });
       } else {
+        const ageTxt = (data.domain_age_hours !== null && data.domain_age_hours !== undefined && data.domain_age_hours < 48)
+          ? ` | Domain age: ${data.domain_age_hours}h`
+          : "";
         chrome.notifications.create({
           type: "basic",
           iconUrl: "icon.png",
-          title: "✓ SentroniX: Link is Clean",
-          message: `No phishing patterns detected (Score: ${data.risk_score}/100).`
+          title: "✓ SentroniX: Link Checked",
+          message: `Status: ${(data.category || "clean").toUpperCase()} (Score: ${data.risk_score}/100${ageTxt}).`
         });
       }
     } catch (err) {

@@ -49,18 +49,25 @@ document.addEventListener("DOMContentLoaded", () => {
       const data = await res.json();
 
       scanResult.style.display = "block";
+      const ageBadge = (data.domain_age_hours !== null && data.domain_age_hours !== undefined && data.domain_age_hours < 48)
+        ? ` • New Domain (${data.domain_age_hours}h old)`
+        : "";
+      const lexNote = (data.lexical_score !== undefined)
+        ? `Lexical Score: ${data.lexical_score}`
+        : "";
       if (data.is_phishing) {
         scanResult.className = "scan-result threat";
         scanResult.innerHTML = `
           <strong>⚠️ THREAT DETECTED [Risk: ${data.risk_score}/100]</strong><br>
-          Category: ${data.category.toUpperCase()}<br>
+          Category: ${data.category.toUpperCase()}${ageBadge}<br>
+          ${lexNote ? lexNote + "<br>" : ""}
           ${data.reasons.slice(0, 2).join("<br>")}
         `;
       } else {
         scanResult.className = "scan-result clean";
         scanResult.innerHTML = `
-          <strong>✓ CLEAN [Risk Score: ${data.risk_score}/100]</strong><br>
-          No phishing or malware signatures detected.
+          <strong>✓ ${data.category === "suspicious" ? "SUSPICIOUS" : "CLEAN"} [Risk Score: ${data.risk_score}/100]</strong>${ageBadge}<br>
+          ${lexNote ? lexNote + " • " : ""}No phishing or malware signatures detected.
         `;
       }
     } catch (err) {

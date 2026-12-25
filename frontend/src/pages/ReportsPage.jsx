@@ -94,6 +94,36 @@ const getRemediationInfo = (f) => {
   return (f?.remediation && String(f.remediation).trim()) || 'Validate/sanitize untrusted inputs, apply vendor patch, enforce least privilege, and re-scan.'
 }
 
+const getOwaspMapping = (f) => {
+  const text = `${f?.title || f?.vulnerability_title || ''} ${f?.cwe || f?.cwe_id || ''} ${f?.description || ''}`.toLowerCase()
+  if (text.includes('cwe-89') || text.includes('sql injection') || text.includes('sqli') || text.includes('cwe-78') || text.includes('command injection') || text.includes('cwe-79') || text.includes('xss') || text.includes('cwe-94') || text.includes('cwe-95') || text.includes('eval('))
+    return 'A03:2021 - Injection'
+  if (text.includes('cwe-22') || text.includes('path traversal') || text.includes('cwe-639') || text.includes('idor') || text.includes('cwe-352') || text.includes('csrf') || text.includes('cwe-942') || text.includes('cors'))
+    return 'A01:2021 - Broken Access Control'
+  if (text.includes('cwe-798') || text.includes('hardcoded') || text.includes('secret') || text.includes('jwt') || text.includes('tls') || text.includes('ssl') || text.includes('https') || text.includes('certificate'))
+    return 'A02:2021 - Cryptographic Failures'
+  if (text.includes('cwe-538') || text.includes('.git') || text.includes('cwe-693') || text.includes('security headers') || text.includes('hsts') || text.includes('csp') || text.includes('x-frame-options') || text.includes('clickjacking') || text.includes('cwe-1021') || text.includes('cwe-200') || text.includes('banner') || text.includes('nmap') || text.includes('port'))
+    return 'A05:2021 - Security Misconfiguration'
+  if (text.includes('cwe-1395') || text.includes('trivy') || text.includes('outdated') || text.includes('apache') || text.includes('cve-'))
+    return 'A06:2021 - Vulnerable & Outdated Components'
+  if (text.includes('auth') || text.includes('login') || text.includes('session') || text.includes('password') || text.includes('phish'))
+    return 'A07:2021 - Identification & Auth Failures'
+  if (text.includes('cwe-509') || text.includes('steg') || text.includes('trailing') || text.includes('integrity'))
+    return 'A08:2021 - Software & Data Integrity Failures'
+  if (text.includes('cwe-918') || text.includes('ssrf'))
+    return 'A10:2021 - Server-Side Request Forgery'
+  return 'A05:2021 - Security Misconfiguration'
+}
+
+const getSlaInfo = (sev) => {
+  const s = normalizeSeverity(sev)
+  if (s === 'CRITICAL') return { code: 'P0 - Immediate', sla: '24 Hours', badge: 'bg-red-500/15 text-red-500 border-red-500/30' }
+  if (s === 'HIGH') return { code: 'P1 - Urgent', sla: '7 Days', badge: 'bg-orange-500/15 text-orange-500 border-orange-500/30' }
+  if (s === 'MEDIUM') return { code: 'P2 - Scheduled', sla: '30 Days', badge: 'bg-amber-500/15 text-amber-500 border-amber-500/30' }
+  if (s === 'LOW') return { code: 'P3 - Low', sla: '90 Days', badge: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30' }
+  return { code: 'P4 - Info', sla: 'Next Release', badge: 'bg-slate-500/15 text-slate-400 border-slate-500/30' }
+}
+
 const normalizeAndSortFindings = (list = []) => {
   return [...list]
     .map((f) => {
@@ -101,6 +131,8 @@ const normalizeAndSortFindings = (list = []) => {
       return {
         ...f,
         severity: sev,
+        owasp: f.owasp || getOwaspMapping(f),
+        slaInfo: getSlaInfo(sev),
         remediation: getRemediationInfo(f),
       }
     })
@@ -263,6 +295,9 @@ export default function ReportsPage() {
   const [selectedAuditReport, setSelectedAuditReport] = useState(null)
   const [selectedExportFormat, setSelectedExportFormat] = useState('xlsx')
   const [selectedDownloadReportId, setSelectedDownloadReportId] = useState('current')
+  const [activeReportTab, setActiveReportTab] = useState('findings')
+  const [reportSevFilter, setReportSevFilter] = useState('ALL')
+  const [reportSearchQuery, setReportSearchQuery] = useState('')
 
   // Project / Live Link Scoping
   const [projectsList, setProjectsList] = useState([])
@@ -1045,6 +1080,308 @@ export default function ReportsPage() {
           </div>
         </div>
 
+        {/* Structured Live Security Report Viewer (Website) */}
+        {(() => {
+          const baseFindings = normalizeAndSortFindings(
+            selectedProject?.workspace_id === 'default-tenant'
+              ? (findings.length > 0 ? findings : CANONICAL_FINDINGS.dast)
+              : findings
+          )
+          const reconFindings = baseFindings.filter((f) => {
+            const p = `${f.pillar || ''} ${f.tool || f.tool_used || ''}`.toLowerCase()
+            return p.includes('nmap') || p.includes('osint') || p.includes('footprint')
+          })
+          const linkFindings = baseFindings.filter((f) => {
+            const p = `${f.pillar || ''} ${f.tool || f.tool_used || ''}`.toLowerCase()
+            return p.includes('broken link') || p.includes('phishing') || p.includes('connected url')
+          })
+          const q = reportSearchQuery.trim().toLowerCase()
+          const filteredFindings = baseFindings.filter((f) => {
+            if (reportSevFilter !== 'ALL' && f.severity !== reportSevFilter) return false
+            if (!q) return true
+            return `${f.title || f.vulnerability_title || ''} ${f.location || ''} ${f.cwe || f.cwe_id || ''} ${f.owasp || ''} ${f.tool || f.tool_used || ''} ${f.description || ''}`
+              .toLowerCase()
+              .includes(q)
+          })
+
+          const owaspCounts = {}
+          baseFindings.forEach((f) => {
+            const o = f.owasp || 'A05:2021 - Security Misconfiguration'
+            owaspCounts[o] = (owaspCounts[o] || 0) + 1
+          })
+
+          const complianceRows = [
+            { cat: 'A01:2021 - Broken Access Control', soc2: 'CC6.1 / CC6.3', iso: 'A.8.3 / A.5.15', nist: 'PR.AA-05' },
+            { cat: 'A02:2021 - Cryptographic Failures', soc2: 'CC6.7', iso: 'A.8.24', nist: 'PR.DS-02' },
+            { cat: 'A03:2021 - Injection', soc2: 'CC7.1 / CC8.1', iso: 'A.8.28', nist: 'DE.CM-09' },
+            { cat: 'A05:2021 - Security Misconfiguration', soc2: 'CC7.1', iso: 'A.8.9', nist: 'PR.PS-01' },
+            { cat: 'A06:2021 - Vulnerable & Outdated Components', soc2: 'CC7.1', iso: 'A.8.8', nist: 'ID.RA-01' },
+            { cat: 'A07:2021 - Identification & Auth Failures', soc2: 'CC6.1 / CC6.2', iso: 'A.8.5', nist: 'PR.AA-01' },
+            { cat: 'A08:2021 - Software & Data Integrity Failures', soc2: 'CC7.2', iso: 'A.8.7', nist: 'PR.DS-06' },
+            { cat: 'A10:2021 - Server-Side Request Forgery', soc2: 'CC6.6', iso: 'A.8.20', nist: 'PR.IR-01' },
+          ]
+
+          return (
+            <div className="bento-card flex flex-col space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3">
+                <div>
+                  <h3 className="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
+                    <Table size={18} className="text-primary" />
+                    Detailed Structured Security Report ({selectedProject?.name || 'Default Workspace'})
+                  </h3>
+                  <p className="text-[11px] text-text-muted mt-0.5">
+                    Target: <span className="font-mono text-on-surface">{selectedProject?.folder_path || 'Isolated Session'}</span> • Scope: <span className="font-bold uppercase text-primary">{reportScope}</span> • {baseFindings.length} Total Findings
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 bg-surface-container-low p-1 rounded-xl border border-outline-variant">
+                  {[
+                    { id: 'findings', label: `Findings & Fixes (${baseFindings.length})` },
+                    { id: 'recon', label: `Nmap & OSINT (${reconFindings.length})` },
+                    { id: 'links', label: `Broken Links & Phishing (${linkFindings.length})` },
+                    { id: 'roadmap', label: 'Remediation Roadmap & OWASP' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setActiveReportTab(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                        activeReportTab === tab.id
+                          ? 'bg-primary text-on-primary shadow-sm'
+                          : 'text-text-secondary hover:text-on-surface hover:bg-surface-hover'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {activeReportTab === 'findings' && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFO'].map((sev) => (
+                        <button
+                          key={sev}
+                          type="button"
+                          onClick={() => setReportSevFilter(sev)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors ${
+                            reportSevFilter === sev
+                              ? 'bg-primary text-on-primary border-primary'
+                              : 'bg-surface-container-low text-text-secondary border-outline-variant hover:text-on-surface'
+                          }`}
+                        >
+                          {sev} {sev === 'ALL' ? `(${baseFindings.length})` : `(${baseFindings.filter((x) => x.severity === sev).length})`}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      value={reportSearchQuery}
+                      onChange={(e) => setReportSearchQuery(e.target.value)}
+                      placeholder="Filter by title, CWE, OWASP, file or URL..."
+                      className="px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-xs text-on-surface placeholder:text-text-muted w-full sm:w-72 focus:outline-none focus:border-primary"
+                    />
+                  </div>
+
+                  {filteredFindings.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-text-muted bg-surface-container-low rounded-xl border border-outline-variant">
+                      No findings match the current filter for this workspace.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto w-full border border-outline-variant rounded-xl">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead className="bg-surface-container-low border-b border-outline-variant text-[11px] text-text-secondary">
+                          <tr>
+                            <th className="p-3 font-semibold w-28">Severity & SLA</th>
+                            <th className="p-3 font-semibold w-64">Vulnerability, Pillar & Target</th>
+                            <th className="p-3 font-semibold w-44">CWE / OWASP / Engine</th>
+                            <th className="p-3 font-semibold">Detailed Issue & Technical Impact</th>
+                            <th className="p-3 font-semibold w-80">Code / Config Fix Guide</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-outline-variant">
+                          {filteredFindings.map((f, idx) => (
+                            <tr key={`${f.id || idx}`} className="hover:bg-surface-hover/50 align-top">
+                              <td className="p-3 space-y-1.5 whitespace-nowrap">
+                                <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-extrabold ${f.slaInfo?.badge}`}>
+                                  {f.severity}
+                                </span>
+                                <div className="text-[10px] font-mono text-text-secondary">{f.slaInfo?.code}</div>
+                                <div className="text-[10px] text-text-muted">SLA: {f.slaInfo?.sla}</div>
+                              </td>
+                              <td className="p-3 space-y-1">
+                                <div className="font-semibold text-on-surface">{f.title || f.vulnerability_title}</div>
+                                <div className="text-[10px] font-mono text-primary break-all">{f.location || '-'}</div>
+                                <span className="inline-block px-1.5 py-0.5 rounded bg-surface-container-high text-text-secondary text-[10px]">
+                                  {f.pillar || 'Application Defense'}
+                                </span>
+                              </td>
+                              <td className="p-3 space-y-1">
+                                <div className="font-mono text-[11px] font-semibold text-on-surface">{f.cwe || f.cwe_id || 'CWE-Security'}</div>
+                                <div className="text-[10px] text-primary font-medium">{f.owasp}</div>
+                                <div className="text-[10px] font-mono text-text-muted">{f.tool || f.tool_used || 'SentroniX Engine'}</div>
+                              </td>
+                              <td className="p-3 text-[11px] text-text-secondary leading-relaxed">
+                                {getDetailedIssueInfo(f)}
+                              </td>
+                              <td className="p-3 bg-emerald-500/5">
+                                <pre className="whitespace-pre-wrap font-mono text-[10.5px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
+                                  {f.remediation || getRemediationInfo(f)}
+                                </pre>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeReportTab === 'recon' && (
+                <div className="overflow-x-auto w-full border border-outline-variant rounded-xl">
+                  {reconFindings.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-text-muted bg-surface-container-low">
+                      No Nmap vulnerable ports, OSINT (WHOIS / site:), or Footprinting findings recorded yet for this target. Run scanners in <strong>Scans & Workers</strong>.
+                    </div>
+                  ) : (
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-surface-container-low border-b border-outline-variant text-[11px] text-text-secondary">
+                        <tr>
+                          <th className="p-3 font-semibold w-24">Severity</th>
+                          <th className="p-3 font-semibold w-40">Category</th>
+                          <th className="p-3 font-semibold w-48">Port / Target</th>
+                          <th className="p-3 font-semibold">Finding & Evidence</th>
+                          <th className="p-3 font-semibold w-72">Recommended Fix</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant">
+                        {reconFindings.map((f, idx) => (
+                          <tr key={`${f.id || idx}`} className="hover:bg-surface-hover/50 align-top">
+                            <td className="p-3">
+                              <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-extrabold ${f.slaInfo?.badge}`}>
+                                {f.severity}
+                              </span>
+                            </td>
+                            <td className="p-3 font-medium text-on-surface">{f.pillar || 'OSINT & Nmap'}</td>
+                            <td className="p-3 font-mono text-[11px] text-primary break-all">{f.location || '-'}</td>
+                            <td className="p-3 space-y-1">
+                              <div className="font-semibold text-on-surface">{f.title || f.vulnerability_title}</div>
+                              <div className="text-[11px] text-text-secondary">{f.description}</div>
+                            </td>
+                            <td className="p-3 bg-emerald-500/5">
+                              <pre className="whitespace-pre-wrap font-mono text-[10.5px] text-emerald-700 dark:text-emerald-300">{f.remediation}</pre>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              )}
+
+              {activeReportTab === 'links' && (
+                <div className="overflow-x-auto w-full border border-outline-variant rounded-xl">
+                  {linkFindings.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-text-muted bg-surface-container-low">
+                      No broken links, connected URLs, or phishing indicators recorded yet for this target. Run <strong>Broken Links & Phishing</strong> in Projects.
+                    </div>
+                  ) : (
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-surface-container-low border-b border-outline-variant text-[11px] text-text-secondary">
+                        <tr>
+                          <th className="p-3 font-semibold w-24">Severity</th>
+                          <th className="p-3 font-semibold w-40">Audit Type</th>
+                          <th className="p-3 font-semibold w-56">Connected / Flagged URL</th>
+                          <th className="p-3 font-semibold">Issue & Phishing Indicators</th>
+                          <th className="p-3 font-semibold w-72">Recommended Fix</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant">
+                        {linkFindings.map((f, idx) => (
+                          <tr key={`${f.id || idx}`} className="hover:bg-surface-hover/50 align-top">
+                            <td className="p-3">
+                              <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-extrabold ${f.slaInfo?.badge}`}>
+                                {f.severity}
+                              </span>
+                            </td>
+                            <td className="p-3 font-medium text-on-surface">{f.pillar || 'Links & Phishing'}</td>
+                            <td className="p-3 font-mono text-[11px] text-primary break-all">{f.location || '-'}</td>
+                            <td className="p-3 space-y-1">
+                              <div className="font-semibold text-on-surface">{f.title || f.vulnerability_title}</div>
+                              <div className="text-[11px] text-text-secondary">{f.description}</div>
+                            </td>
+                            <td className="p-3 bg-emerald-500/5">
+                              <pre className="whitespace-pre-wrap font-mono text-[10.5px] text-emerald-700 dark:text-emerald-300">{f.remediation}</pre>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              )}
+
+              {activeReportTab === 'roadmap' && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {[
+                      { sev: 'CRITICAL', phase: 'Phase 1 • 24 Hours', label: 'Immediate Patch', cls: 'border-red-500/30 bg-red-500/5 text-red-500' },
+                      { sev: 'HIGH', phase: 'Phase 2 • 7 Days', label: 'Urgent Remediation', cls: 'border-orange-500/30 bg-orange-500/5 text-orange-500' },
+                      { sev: 'MEDIUM', phase: 'Phase 3 • 30 Days', label: 'Scheduled Hardening', cls: 'border-amber-500/30 bg-amber-500/5 text-amber-500' },
+                      { sev: 'LOW', phase: 'Phase 4 • 90 Days', label: 'Defense-in-Depth', cls: 'border-emerald-500/30 bg-emerald-500/5 text-emerald-500' },
+                    ].map((p) => (
+                      <div key={p.sev} className={`p-3 rounded-xl border ${p.cls}`}>
+                        <div className="text-[10px] font-bold uppercase">{p.phase}</div>
+                        <div className="text-xl font-black mt-0.5">{baseFindings.filter((f) => f.severity === p.sev).length}</div>
+                        <div className="text-[11px] text-text-secondary">{p.label} ({p.sev})</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="overflow-x-auto w-full border border-outline-variant rounded-xl">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-surface-container-low border-b border-outline-variant text-[11px] text-text-secondary">
+                        <tr>
+                          <th className="p-3 font-semibold">OWASP Top 10 (2021) Category</th>
+                          <th className="p-3 font-semibold text-center">Mapped Findings</th>
+                          <th className="p-3 font-semibold">SOC 2</th>
+                          <th className="p-3 font-semibold">ISO 27001:2022</th>
+                          <th className="p-3 font-semibold">NIST CSF 2.0</th>
+                          <th className="p-3 font-semibold text-center">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant">
+                        {complianceRows.map((row) => {
+                          const cnt = owaspCounts[row.cat] || 0
+                          return (
+                            <tr key={row.cat} className="hover:bg-surface-hover/50">
+                              <td className="p-3 font-medium text-on-surface">{row.cat}</td>
+                              <td className="p-3 text-center font-mono font-bold text-primary">{cnt}</td>
+                              <td className="p-3 font-mono text-[11px] text-text-secondary">{row.soc2}</td>
+                              <td className="p-3 font-mono text-[11px] text-text-secondary">{row.iso}</td>
+                              <td className="p-3 font-mono text-[11px] text-text-secondary">{row.nist}</td>
+                              <td className="p-3 text-center">
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  cnt > 0 ? 'bg-red-500/15 text-red-500' : 'bg-emerald-500/15 text-emerald-500'
+                                }`}>
+                                  {cnt > 0 ? 'Action Needed' : 'Verified Clean'}
+                                </span>
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })()}
+
         {/* Historical Reports Archive Table */}
         <div className="bento-card flex flex-col">
           <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
@@ -1253,6 +1590,26 @@ export default function ReportsPage() {
                 </div>
               </div>
 
+              {/* Target Metadata Summary Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-zinc-50 border border-zinc-200 rounded-lg p-3 text-[11px]">
+                <div>
+                  <span className="text-[9px] font-bold uppercase text-zinc-500 block">Project / Target</span>
+                  <span className="font-semibold text-zinc-900">{selectedAuditReport?.projectName || selectedProject?.name || 'Default Workspace'}</span>
+                </div>
+                <div>
+                  <span className="text-[9px] font-bold uppercase text-zinc-500 block">Target Path / URL</span>
+                  <span className="font-mono text-[10px] text-zinc-700 break-all">{selectedAuditReport?.projectPath || selectedProject?.folder_path || 'Isolated Session'}</span>
+                </div>
+                <div>
+                  <span className="text-[9px] font-bold uppercase text-zinc-500 block">Assessment Scope</span>
+                  <span className="font-bold uppercase text-indigo-800">{selectedAuditReport?.scope || reportScope || 'ALL'}</span>
+                </div>
+                <div>
+                  <span className="text-[9px] font-bold uppercase text-zinc-500 block">Target Type</span>
+                  <span className="font-semibold text-zinc-900">{(selectedAuditReport?.isLiveLink || selectedProject?.folder_path?.startsWith('http')) ? 'Live Link (DAST)' : 'Workspace Project'}</span>
+                </div>
+              </div>
+
               {/* Executive Summary Statement */}
               <div className="bg-zinc-50 border border-zinc-200 rounded-lg p-4 space-y-2">
                 <h3 className="font-bold text-xs uppercase tracking-wider text-zinc-700">1. Executive Summary</h3>
@@ -1383,6 +1740,8 @@ export default function ReportsPage() {
                               <span className={`inline-block px-2 py-0.5 rounded border text-[10px] font-extrabold ${sevCls.badge}`}>
                                 {f.severity || 'INFO'}
                               </span>
+                              <div className="text-[9px] font-mono text-zinc-600 mt-1">{f.slaInfo?.code || getSlaInfo(f.severity).code}</div>
+                              <div className="text-[9px] text-zinc-500">SLA: {f.slaInfo?.sla || getSlaInfo(f.severity).sla}</div>
                             </td>
                             <td className="p-2 border-r border-zinc-200 align-top">
                               <div className="font-semibold text-zinc-900">{f.title || f.vulnerability_title}</div>
@@ -1393,7 +1752,8 @@ export default function ReportsPage() {
                               </div>
                             </td>
                             <td className="p-2 font-mono border-r border-zinc-200 text-zinc-600 align-top">
-                              {f.cwe || f.cwe_id || 'CWE-Security'}
+                              <div>{f.cwe || f.cwe_id || 'CWE-Security'}</div>
+                              <div className="text-[9px] text-indigo-800 font-sans font-semibold mt-1">{f.owasp || getOwaspMapping(f)}</div>
                             </td>
                             <td className="p-2 font-mono font-bold text-indigo-900 border-r border-zinc-200 align-top">
                               {f.tool || f.tool_used || 'SentroniX Engine'}

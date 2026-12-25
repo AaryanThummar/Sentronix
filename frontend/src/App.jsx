@@ -3,7 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { 
   Plus, LayoutDashboard, FileText, Settings, 
-  PanelLeftClose, PanelLeftOpen, FolderOpen, ShieldCheck, ScanSearch, Sparkles, ExternalLink 
+  PanelLeftClose, PanelLeftOpen, FolderOpen, ShieldCheck, ScanSearch, ExternalLink 
 } from 'lucide-react'
 import DashboardPage from './pages/DashboardPage'
 import LandingPage from './pages/LandingPage'
@@ -154,7 +154,10 @@ function AppLayout() {
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.2 }}
               >
-                <h1 className="text-lg leading-tight font-bold text-primary tracking-tight whitespace-nowrap">SENTRONIX</h1>
+                <div className="flex items-center gap-1.5">
+                  <h1 className="text-lg leading-tight font-bold text-primary tracking-tight whitespace-nowrap">SENTRONIX</h1>
+                  <span className="px-1.5 py-0.5 rounded bg-accent-soft text-primary font-mono text-[9px] font-bold">v2.5</span>
+                </div>
                 <p className="font-label-md text-[11px] text-text-muted whitespace-nowrap">Purple Team AI</p>
               </motion.div>
             )}
@@ -203,24 +206,6 @@ function AppLayout() {
           <li><NavLink to="/reports" icon={FileText} label="Reports" collapsed={isSidebarCollapsed} /></li>
           <li><NavLink to="/settings" icon={Settings} label="Settings" collapsed={isSidebarCollapsed} /></li>
         </ul>
-
-        <div className="pt-3 mt-3 border-t border-outline-variant/70 w-full">
-          <Link
-            to="/"
-            title="Product Landing Page"
-            className={`w-full py-2 rounded-lg text-xs font-medium text-text-secondary hover:text-primary hover:bg-surface-hover transition-colors flex items-center ${
-              isSidebarCollapsed ? 'justify-center px-2' : 'justify-between px-3'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <Sparkles size={15} className="text-primary flex-shrink-0" />
-              {!isSidebarCollapsed && <span>Product Home</span>}
-            </span>
-            {!isSidebarCollapsed && (
-              <span className="px-1.5 py-0.5 rounded bg-accent-soft text-primary font-mono text-[9px] font-bold">v2.4</span>
-            )}
-          </Link>
-        </div>
       </motion.nav>
 
       {/* Main Content Area: Fluid percentage width on all screen sizes */}
